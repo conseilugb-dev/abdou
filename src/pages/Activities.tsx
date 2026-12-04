@@ -2,9 +2,13 @@ import { FormEvent, useEffect, useState } from "react";
 import StatusBadge, { activityKind } from "../components/StatusBadge";
 import EmptyState from "../components/EmptyState";
 import { Link } from "react-router-dom";
+<<<<<<< HEAD
 type MlInfo={token:string;revoked:boolean;last_used_at:string|null;finished_at?:string|null;finished_by?:string|null;auto_locked?:boolean;auto_close_at?:string|null};
 import { Link2, Pencil, Plus, QrCode, Repeat, Trash2, UserPlus } from "lucide-react";
 import { DESCRIPTION_PLACEHOLDER, descriptionForDisplay, descriptionPreview, descriptionToPlain } from "../lib/site";
+=======
+import { Link2, Pencil, Plus, QrCode, Repeat, Trash2, UserPlus } from "lucide-react";
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
@@ -29,7 +33,11 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
   const [open,setOpen]=useState(false);
   const [qr,setQr]=useState<ActivityType|null>(null);
   const [ml,setMl]=useState<ActivityType|null>(null);
+<<<<<<< HEAD
   const [mlInfo,setMlInfo]=useState<MlInfo|null>(null);
+=======
+  const [mlInfo,setMlInfo]=useState<{token:string;revoked:boolean;last_used_at:string|null}|null>(null);
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
   const [editId,setEditId]=useState<string|null>(null);
   const [recurOpen,setRecurOpen]=useState(false);
   const [guestsFor,setGuestsFor]=useState<ActivityType|null>(null);
@@ -85,12 +93,17 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
     setMl(a);setMlInfo(null);
     const {data,error}=await supabase.rpc("get_manager_link",{p_activity_id:a.id});
     if(error){alert("Lien indisponible : "+error.message+" (as-tu exécuté supabase/manager_links.sql ?)");setMl(null);return;}
+<<<<<<< HEAD
     setMlInfo(data as MlInfo);
+=======
+    setMlInfo(data as {token:string;revoked:boolean;last_used_at:string|null});
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
   }
   async function regenMl(){
     if(!ml||!confirm("Générer un nouveau lien ? L'ancien lien cessera immédiatement de fonctionner."))return;
     const {data,error}=await supabase.rpc("regenerate_manager_link",{p_activity_id:ml.id});
     if(error){alert(error.message);return;}
+<<<<<<< HEAD
     setMlInfo(prev=>({...(prev||{}),...(data as MlInfo)}) as MlInfo);
   }
   async function reopenMl(){
@@ -98,6 +111,9 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
     const {error}=await supabase.rpc("reopen_manager_link",{p_activity_id:ml.id});
     if(error){alert(error.message);return;}
     setMlInfo({...mlInfo,finished_at:null,finished_by:null,auto_locked:false});
+=======
+    setMlInfo(data as {token:string;revoked:boolean;last_used_at:string|null});
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
   }
   async function toggleMl(){
     if(!ml||!mlInfo)return;
@@ -141,7 +157,11 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
     </div>
 
     <div className="type-tabs">{tabs.map(([k,l])=><button type="button" key={k} className={`type-tab${tab===k?" on":""}`} onClick={()=>setTab(k)}>{l}</button>)}</div>
+<<<<<<< HEAD
     <div className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Type</th><th>Lieu</th><th>Date</th><th>Statut</th><th>Invités</th><th>QR</th><th>Actions</th></tr></thead><tbody>{shown.map(a=><tr key={a.id} style={effectiveStatus(a)==="en cours"?{background:"#eef8f2"}:undefined}><td>{a.name}{a.description&&<div className="muted" title={descriptionToPlain(a.description)} style={{fontSize:12,maxWidth:260,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{descriptionPreview(a.description)}</div>}</td><td><span className="badge">{typeName(a.activity_type_id)}</span></td><td>{a.location||"—"}</td><td>{new Date(a.start_datetime).toLocaleString("fr-FR")}</td><td><span className={`badge${effectiveStatus(a)==="en cours"?" active":""}`}>{effectiveStatus(a)==="en cours"?"● en cours":effectiveStatus(a)}</span></td><td><button type="button" className="secondary" style={{minHeight:34,padding:"5px 12px"}} onClick={()=>setGuestsFor(a)}><UserPlus size={15}/> Invités{guestCounts[a.id]?` (${guestCounts[a.id]})`:""}</button></td><td><button className="icon-btn" title="Afficher le QR code" onClick={()=>setQr(a)}><QrCode size={17}/></button></td><td><button className="icon-btn" title="Lien responsable (sans mot de passe)" onClick={()=>openMl(a)}><Link2 size={17}/></button><button className="icon-btn" title="Modifier" onClick={()=>openEdit(a)}><Pencil size={17}/></button>{canDelete&&<button className="icon-btn danger" title="Supprimer" onClick={()=>remove(a.id)}><Trash2 size={17}/></button>}</td></tr>)}</tbody></table>{!shown.length&&<EmptyState icon="activities" title="Aucune activité" hint="Crée la première activité pour pouvoir faire l'appel." actions={[{label:"Créer une activité",onClick:openNew}]}/>}</div>
+=======
+    <div className="panel table-wrap"><table><thead><tr><th>Nom</th><th>Type</th><th>Lieu</th><th>Date</th><th>Statut</th><th>Invités</th><th>QR</th><th>Actions</th></tr></thead><tbody>{shown.map(a=><tr key={a.id} style={effectiveStatus(a)==="en cours"?{background:"#eef8f2"}:undefined}><td>{a.name}</td><td><span className="badge">{typeName(a.activity_type_id)}</span></td><td>{a.location||"—"}</td><td>{new Date(a.start_datetime).toLocaleString("fr-FR")}</td><td><span className={`badge${effectiveStatus(a)==="en cours"?" active":""}`}>{effectiveStatus(a)==="en cours"?"● en cours":effectiveStatus(a)}</span></td><td><button type="button" className="secondary" style={{minHeight:34,padding:"5px 12px"}} onClick={()=>setGuestsFor(a)}><UserPlus size={15}/> Invités{guestCounts[a.id]?` (${guestCounts[a.id]})`:""}</button></td><td><button className="icon-btn" title="Afficher le QR code" onClick={()=>setQr(a)}><QrCode size={17}/></button></td><td><button className="icon-btn" title="Lien responsable (sans mot de passe)" onClick={()=>openMl(a)}><Link2 size={17}/></button><button className="icon-btn" title="Modifier" onClick={()=>openEdit(a)}><Pencil size={17}/></button>{canDelete&&<button className="icon-btn danger" title="Supprimer" onClick={()=>remove(a.id)}><Trash2 size={17}/></button>}</td></tr>)}</tbody></table>{!shown.length&&<EmptyState icon="activities" title="Aucune activité" hint="Crée la première activité pour pouvoir faire l'appel." actions={[{label:"Créer une activité",onClick:openNew}]}/>}</div>
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
     {open&&<div className="modal-backdrop"><form className="modal" onSubmit={save}><div className="modal-head"><h2>{editId?"Modifier l'activité":"Nouvelle activité"}</h2><button type="button" className="icon-btn" onClick={closeForm}>×</button></div>
       <div className="form-grid"><label>Type d'activité<select required value={form.activity_type_id} onChange={e=>{const id=e.target.value;setForm({...form,activity_type_id:id,name:form.name||types.find(t=>t.id===id)?.name||""})}}><option value="">— Choisir —</option>{types.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label><label>Nom<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>Lieu<input value={form.location} onChange={e=>setForm({...form,location:e.target.value})}/></label><label>Date/heure de début<input required type="datetime-local" value={form.start_datetime} onChange={e=>setForm({...form,start_datetime:e.target.value})}/></label><label>Date/heure de fin<input type="datetime-local" value={form.end_datetime} onChange={e=>setForm({...form,end_datetime:e.target.value})}/></label><label style={{gridColumn:"1 / -1"}}>Description<textarea rows={6} maxLength={6000} placeholder={DESCRIPTION_PLACEHOLDER} value={form.description} onChange={e=>setForm({...form,description:e.target.value})}/></label>{editId&&<label style={{display:"flex",alignItems:"center",gap:8}}><input type="checkbox" style={{width:"auto"}} checked={form.cancelled} onChange={e=>setForm({...form,cancelled:e.target.checked})}/> Activité annulée</label>}</div>
       <p className="muted" style={{margin:"12px 0 0"}}>Le statut est automatique (prévue, en cours, terminée).{limit&&!isNaN(limit.getTime())?` Cette activité passera en « terminée » le ${limit.toLocaleString("fr-FR",{dateStyle:"medium",timeStyle:"short"})}, ${AUTO_CLOSE_HOURS} h après sa fin (ou après son début si aucune fin n'est indiquée).`:""}</p>
@@ -153,13 +173,19 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
       {!mlInfo?<p role="status">Chargement…</p>:<>
         <p className="muted" style={{margin:"0 0 10px"}}>Donne ce lien aux 2 responsables de l'activité : il ouvre la feuille d'appel sans mot de passe, uniquement pour cette activité, de 1 h avant le début jusqu'à 3 h après la fin. Ne le partage pas publiquement.</p>
         {mlInfo.revoked&&<div className="error-box" role="alert">Ce lien est désactivé.</div>}
+<<<<<<< HEAD
         {!mlInfo.finished_at&&mlInfo.auto_locked&&<div className="error-box" role="status">🔒 Appel clôturé automatiquement{mlInfo.auto_close_at?` le ${new Date(mlInfo.auto_close_at).toLocaleString("fr-FR")}`:""}.</div>}
         {mlInfo.finished_at&&<div className="error-box" role="status">🔒 Appel verrouillé par {mlInfo.finished_by||"un responsable"} le {new Date(mlInfo.finished_at).toLocaleString("fr-FR")}.</div>}
+=======
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
         <p style={{fontSize:12,wordBreak:"break-all",color:"#667085",margin:"0 0 12px"}}>{mlLink(mlInfo.token)}</p>
         <div style={{display:"grid",gap:8}}>
           <button type="button" className="primary full" disabled={mlInfo.revoked} onClick={()=>navigator.clipboard.writeText(mlLink(mlInfo.token)).then(()=>alert("Lien copié"))}>Copier le lien</button>
           <a className="secondary full" style={{textDecoration:"none",textAlign:"center"}} target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Lien pour faire l'appel — ${ml.name} (${new Date(ml.start_datetime).toLocaleString("fr-FR",{dateStyle:"medium",timeStyle:"short"})}) : ${mlLink(mlInfo.token)}`)}`}>Envoyer par WhatsApp</a>
+<<<<<<< HEAD
           {(mlInfo.finished_at||mlInfo.auto_locked)&&<button type="button" className="primary full" onClick={reopenMl}>Rouvrir l'appel (2 h)</button>}
+=======
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
           <button type="button" className="secondary full" onClick={toggleMl}>{mlInfo.revoked?"Réactiver le lien":"Désactiver le lien"}</button>
           <button type="button" className="secondary full" onClick={regenMl}>Générer un nouveau lien</button>
         </div>

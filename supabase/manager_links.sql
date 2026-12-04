@@ -1,5 +1,6 @@
 -- ============================================================
 -- LIEN RESPONSABLE PAR ACTIVITÉ (sans mot de passe)
+<<<<<<< HEAD
 -- À exécuter dans Supabase > SQL Editor > New query > Run
 -- (peut être relancé sans risque, y compris par-dessus l'ancienne version)
 --
@@ -15,6 +16,23 @@
 -- ============================================================
 
 -- 1) Tables et colonnes
+=======
+-- À exécuter UNE FOIS dans Supabase > SQL Editor > New query > Run
+-- (peut être relancé sans risque)
+--
+-- Principe :
+--  * à la création d'une activité, un lien secret est généré automatiquement ;
+--  * le lien est donné aux 2 responsables de l'activité ; il ouvre UNIQUEMENT
+--    la feuille d'appel de CETTE activité (rien d'autre sur le site) ;
+--  * le lien ne fonctionne que de 1 h avant le début jusqu'à 3 h après la fin
+--    (sans heure de fin : 4 h après le début) ;
+--  * l'administrateur peut désactiver ou régénérer le lien à tout moment ;
+--  * chaque modification de présence faite par ce lien est inscrite au journal ;
+--  * le lien ne donne accès qu'aux prénoms/noms : jamais téléphone, e-mail, etc.
+-- ============================================================
+
+-- 1) Table des liens (aucune lecture directe depuis le navigateur)
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 create table if not exists public.activity_manager_links (
   activity_id uuid primary key references public.activities(id) on delete cascade,
   token       text not null unique default encode(gen_random_bytes(24), 'hex'),
@@ -22,6 +40,7 @@ create table if not exists public.activity_manager_links (
   created_at  timestamptz not null default now(),
   last_used_at timestamptz
 );
+<<<<<<< HEAD
 alter table public.activity_manager_links add column if not exists finished_at timestamptz;
 alter table public.activity_manager_links add column if not exists finished_by text;
 alter table public.activity_manager_links enable row level security;
@@ -48,6 +67,11 @@ create trigger trg_attendance_actor
   before insert or update on public.attendance
   for each row execute function public.trg_attendance_actor();
 
+=======
+alter table public.activity_manager_links enable row level security;
+-- Volontairement AUCUNE politique : tout passe par les fonctions ci-dessous.
+
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 -- 2) Un lien est créé automatiquement pour chaque nouvelle activité
 create or replace function public.trg_create_manager_link()
 returns trigger
@@ -60,15 +84,24 @@ begin
   return new;
 end;
 $$;
+<<<<<<< HEAD
+=======
+
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 drop trigger if exists trg_activities_manager_link on public.activities;
 create trigger trg_activities_manager_link
   after insert on public.activities
   for each row execute function public.trg_create_manager_link();
 
+<<<<<<< HEAD
+=======
+-- ... et pour les activités déjà existantes
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 insert into public.activity_manager_links (activity_id)
 select id from public.activities
 on conflict (activity_id) do nothing;
 
+<<<<<<< HEAD
 -- 3) Anciennes versions (signatures différentes) : supprimées pour qu'on ne puisse
 --    pas contourner l'obligation de donner son nom ni le verrouillage.
 drop function if exists public.ml_mark(text, uuid, text);
@@ -78,6 +111,9 @@ drop function if exists public.ml_remove_guest(text, uuid);
 drop function if exists public.ml_open_activity(text);
 
 -- 4) Outils internes
+=======
+-- 3) Fenêtre d'utilisation du lien : ok / early / late / cancelled
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 create or replace function public.ml_window_state(p_status text, p_start timestamptz, p_end timestamptz)
 returns text
 language plpgsql stable set search_path = public
@@ -96,6 +132,7 @@ begin
 end;
 $$;
 
+<<<<<<< HEAD
 -- Nom du responsable nettoyé (60 caractères max, espaces simplifiés)
 create or replace function public.ml_clean_actor(p text)
 returns text
@@ -142,6 +179,9 @@ end;
 $$;
 
 -- 5) Feuille d'appel (lecture, sans connexion)
+=======
+-- 4) Feuille d'appel (appelée avec le lien, sans connexion)
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 create or replace function public.ml_sheet(p_token text)
 returns json
 language plpgsql stable security definer set search_path = public
@@ -168,16 +208,22 @@ begin
     'name',  a.name,
     'start', a.start_datetime,
     'state', 'ok',
+<<<<<<< HEAD
     'description', a.description,
     'locked', (l.finished_at is not null),
     'locked_by', l.finished_by,
     'locked_at', l.finished_at,
+=======
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
     'members', (
       select coalesce(json_agg(json_build_object(
                'id', m.id,
                'first_name', m.first_name,
                'last_name', m.last_name,
+<<<<<<< HEAD
                'ufr', m.ufr,
+=======
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
                'status', att.status::text
              ) order by m.last_name, m.first_name), '[]'::json)
       from public.members m
@@ -189,12 +235,18 @@ begin
 end;
 $$;
 
+<<<<<<< HEAD
 -- 6) Marquer un membre (Présent / Absent)
 create or replace function public.ml_mark(p_token text, p_member_id uuid, p_status text, p_actor text)
+=======
+-- 5) Marquer un membre (Présent / Absent / Excusé) avec le lien
+create or replace function public.ml_mark(p_token text, p_member_id uuid, p_status text)
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 returns json
 language plpgsql security definer set search_path = public
 as $$
 declare
+<<<<<<< HEAD
   v_act       uuid;
   v_msg       text;
   v_locked    boolean;
@@ -218,6 +270,30 @@ begin
   if v_locked then
     return json_build_object('ok', false, 'locked', true,
       'message', 'Appel terminé et verrouillé' || coalesce(' par ' || v_locked_by, '') || '.');
+=======
+  l       public.activity_manager_links%rowtype;
+  a       public.activities%rowtype;
+  m       public.members%rowtype;
+  v_state text;
+begin
+  if p_status not in ('Présent', 'Absent', 'Excusé') then
+    return json_build_object('ok', false, 'message', 'Statut invalide.');
+  end if;
+
+  select * into l from public.activity_manager_links where token = p_token;
+  if not found or l.revoked then
+    return json_build_object('ok', false, 'message', 'Lien invalide ou désactivé.');
+  end if;
+
+  select * into a from public.activities where id = l.activity_id;
+  v_state := public.ml_window_state(a.status::text, a.start_datetime, a.end_datetime);
+  if v_state = 'cancelled' then
+    return json_build_object('ok', false, 'message', 'Cette activité est annulée.');
+  elsif v_state = 'early' then
+    return json_build_object('ok', false, 'message', 'Le lien s''ouvre 1 heure avant le début.');
+  elsif v_state = 'late' then
+    return json_build_object('ok', false, 'message', 'Le lien est expiré : l''activité est terminée.');
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
   end if;
 
   select * into m from public.members where id = p_member_id and status = 'active';
@@ -225,6 +301,7 @@ begin
     return json_build_object('ok', false, 'message', 'Membre introuvable.');
   end if;
 
+<<<<<<< HEAD
   perform set_config('mj.ml', '1', true);
 
   insert into public.attendance (activity_id, member_id, status, method, check_in_at, recorded_by, recorded_by_name)
@@ -245,11 +322,32 @@ begin
   values (null, 'attendance_via_manager_link', 'attendance', v_act,
           jsonb_build_object('by', v_actor, 'member_id', m.id,
                              'member', m.first_name || ' ' || m.last_name, 'status', p_status));
+=======
+  insert into public.attendance (activity_id, member_id, status, method, check_in_at, recorded_by)
+  values (a.id, m.id, p_status::public.attendance_status, 'manual',
+          case when p_status = 'Présent' then now() else null end, null)
+  on conflict (activity_id, member_id)
+  do update set status      = excluded.status,
+                method      = 'manual',
+                check_in_at = case when excluded.status = 'Présent'
+                                   then coalesce(public.attendance.check_in_at, now())
+                                   else null end,
+                updated_at  = now();
+
+  update public.activity_manager_links set last_used_at = now() where activity_id = a.id;
+
+  insert into public.audit_logs (user_id, action, module, record_id, details)
+  values (null, 'attendance_via_manager_link', 'attendance', a.id,
+          jsonb_build_object('member_id', m.id,
+                             'member', m.first_name || ' ' || m.last_name,
+                             'status', p_status));
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 
   return json_build_object('ok', true, 'status', p_status);
 end;
 $$;
 
+<<<<<<< HEAD
 -- 7) Scan de la carte d'un membre (le QR contient le jeton personnel du membre)
 create or replace function public.ml_scan(p_token text, p_card_token text, p_actor text)
 returns json
@@ -471,6 +569,9 @@ end;
 $$;
 
 -- 10) Côté administration (connecté) : voir / régénérer / désactiver / rouvrir
+=======
+-- 6) Côté administration (connecté) : voir / régénérer / désactiver le lien
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 create or replace function public.get_manager_link(p_activity_id uuid)
 returns json
 language plpgsql security definer set search_path = public
@@ -485,8 +586,12 @@ begin
   values (p_activity_id)
   on conflict (activity_id) do nothing;
   select * into l from public.activity_manager_links where activity_id = p_activity_id;
+<<<<<<< HEAD
   return json_build_object('token', l.token, 'revoked', l.revoked, 'last_used_at', l.last_used_at,
                            'finished_at', l.finished_at, 'finished_by', l.finished_by);
+=======
+  return json_build_object('token', l.token, 'revoked', l.revoked, 'last_used_at', l.last_used_at);
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 end;
 $$;
 
@@ -495,17 +600,27 @@ returns json
 language plpgsql security definer set search_path = public
 as $$
 declare
+<<<<<<< HEAD
   l public.activity_manager_links%rowtype;
+=======
+  v_token text := encode(gen_random_bytes(24), 'hex');
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 begin
   if not public.is_staff() then
     raise exception 'Réservé aux administrateurs et aux responsables.';
   end if;
   update public.activity_manager_links
+<<<<<<< HEAD
      set token = encode(gen_random_bytes(24), 'hex'), revoked = false, last_used_at = null
    where activity_id = p_activity_id
    returning * into l;
   return json_build_object('token', l.token, 'revoked', l.revoked, 'last_used_at', l.last_used_at,
                            'finished_at', l.finished_at, 'finished_by', l.finished_by);
+=======
+     set token = v_token, revoked = false, last_used_at = null
+   where activity_id = p_activity_id;
+  return json_build_object('token', v_token, 'revoked', false, 'last_used_at', null);
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 end;
 $$;
 
@@ -521,6 +636,7 @@ begin
 end;
 $$;
 
+<<<<<<< HEAD
 create or replace function public.reopen_manager_link(p_activity_id uuid)
 returns void
 language plpgsql security definer set search_path = public
@@ -567,3 +683,20 @@ grant execute on function public.get_manager_link(uuid)                       to
 grant execute on function public.regenerate_manager_link(uuid)                to authenticated;
 grant execute on function public.set_manager_link_revoked(uuid, boolean)      to authenticated;
 grant execute on function public.reopen_manager_link(uuid)                    to authenticated;
+=======
+-- 7) Droits
+revoke all on function public.trg_create_manager_link()                      from public, anon, authenticated;
+revoke all on function public.ml_window_state(text, timestamptz, timestamptz) from public;
+revoke all on function public.ml_sheet(text)                                  from public;
+revoke all on function public.ml_mark(text, uuid, text)                       from public;
+revoke all on function public.get_manager_link(uuid)                          from public, anon;
+revoke all on function public.regenerate_manager_link(uuid)                   from public, anon;
+revoke all on function public.set_manager_link_revoked(uuid, boolean)         from public, anon;
+
+grant execute on function public.ml_window_state(text, timestamptz, timestamptz) to anon, authenticated;
+grant execute on function public.ml_sheet(text)                               to anon, authenticated;
+grant execute on function public.ml_mark(text, uuid, text)                    to anon, authenticated;
+grant execute on function public.get_manager_link(uuid)                       to authenticated;
+grant execute on function public.regenerate_manager_link(uuid)                to authenticated;
+grant execute on function public.set_manager_link_revoked(uuid, boolean)      to authenticated;
+>>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
