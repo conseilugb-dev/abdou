@@ -1,44 +1,29 @@
-<<<<<<< HEAD
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import jsQR from "jsqr";
 import { Camera, CheckCircle2, AlertTriangle, XCircle, RefreshCw, Search, Trash2 } from "lucide-react";
-=======
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
-import { RefreshCw, Search } from "lucide-react";
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import Footer from "../components/Footer";
 import EmptyState from "../components/EmptyState";
-<<<<<<< HEAD
 import { descriptionForDisplay } from "../lib/site";
 
 type Status = "Présent" | "Absent";
 type Row = { id: string; first_name: string; last_name: string; ufr: string | null; status: Status | null };
-=======
-
-type Status = "Présent" | "Absent" | "Excusé";
-type Row = { id: string; first_name: string; last_name: string; status: Status | null };
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 type Sheet = {
   found: boolean;
   name?: string;
   start?: string;
   state?: "ok" | "early" | "late" | "cancelled";
-<<<<<<< HEAD
   description?: string | null;
   locked?: boolean;
   locked_by?: string | null;
   locked_at?: string | null;
+  locked_auto?: boolean;
+  auto_close_at?: string | null;
   members?: Row[];
 };
 type Tab = "appel" | "scan" | "invites";
-=======
-  members?: Row[];
-};
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 
 const CLOSED_MESSAGE: Record<string, string> = {
   early: "Le lien s'ouvre 1 heure avant le début de l'activité.",
@@ -49,10 +34,11 @@ const CLOSED_MESSAGE: Record<string, string> = {
 const BUTTONS: { value: Status; label: string; color: string }[] = [
   { value: "Présent", label: "Présent", color: "#18794e" },
   { value: "Absent", label: "Absent", color: "#b42318" },
-<<<<<<< HEAD
 ];
 
 const PREFIX = "MJM:";
+
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
 function speak(text: string) {
   try {
@@ -426,20 +412,12 @@ export default function ManagerLink() {
   const queueKey = `mj_ml_queue_${token}`;
   const sheetKey = `mj_ml_sheet_${token}`;
 
-=======
-  { value: "Excusé", label: "Excusé", color: "#b54708" },
-];
-
-export default function ManagerLink() {
-  const { token = "" } = useParams();
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [booting, setBooting] = useState(true);
   const [busyId, setBusyId] = useState("");
-<<<<<<< HEAD
   const [tab, setTab] = useState<Tab>("appel");
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [queue, setQueue] = useState<QItem[]>(() => readJson<QItem[]>(queueKey, []));
@@ -459,8 +437,6 @@ export default function ManagerLink() {
   });
   const [nameDraft, setNameDraft] = useState("");
   const locked = !!sheet?.locked;
-=======
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 
   // Le lien est secret : on empêche son indexation et son envoi à d'autres sites.
   useEffect(() => {
@@ -477,7 +453,6 @@ export default function ManagerLink() {
     };
   }, []);
 
-<<<<<<< HEAD
   const persistQueue = useCallback(
     (next: QItem[]) => {
       queueRef.current = next;
@@ -532,18 +507,11 @@ export default function ManagerLink() {
       } else {
         setError("Impossible de charger la feuille d'appel : " + rpcError.message);
       }
-=======
-  const load = useCallback(async () => {
-    const { data, error: rpcError } = await supabase.rpc("ml_sheet", { p_token: token });
-    if (rpcError) {
-      setError("Impossible de charger la feuille d'appel : " + rpcError.message);
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
       setBooting(false);
       return;
     }
     const result = data as Sheet;
     setSheet(result);
-<<<<<<< HEAD
     setRows(applyPending(result?.members || [], queueRef.current));
     if (result?.found && result.state === "ok") writeJson(sheetKey, result);
     setError("");
@@ -580,27 +548,16 @@ export default function ManagerLink() {
       window.setTimeout(() => setSyncNote(""), 5000);
     }
   }, [send, persistQueue, load]);
-=======
-    setRows(result?.members || []);
-    setError("");
-    setBooting(false);
-  }, [token]);
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 
   useEffect(() => {
     void load();
     // Rafraîchit toutes les 20 s pour voir aussi les pointages du 2e responsable.
     const timer = window.setInterval(() => {
-<<<<<<< HEAD
       if (!document.hidden && !queueRef.current.length) void load();
-=======
-      if (!document.hidden) void load();
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
     }, 20000);
     return () => window.clearInterval(timer);
   }, [load]);
 
-<<<<<<< HEAD
   // Réseau : suivi de l'état et envoi automatique au retour de la connexion.
   useEffect(() => {
     const goOnline = () => {
@@ -620,6 +577,15 @@ export default function ManagerLink() {
       window.clearInterval(timer);
     };
   }, [flush]);
+
+  // À l'heure de clôture automatique, on recharge pour passer en lecture seule.
+  useEffect(() => {
+    if (!sheet?.auto_close_at || sheet.locked) return;
+    const ms = new Date(sheet.auto_close_at).getTime() - Date.now() + 1500;
+    if (ms <= 0 || ms > 2147483647) return;
+    const t = window.setTimeout(() => void load(), ms);
+    return () => window.clearTimeout(t);
+  }, [sheet?.auto_close_at, sheet?.locked, load]);
 
   // Un membre scanné apparaît tout de suite « Présent » dans l'appel.
   const markedByScan = useCallback((memberId: string) => {
@@ -785,43 +751,6 @@ export default function ManagerLink() {
     setTab(next);
     if (next === "appel" && !queueRef.current.length) void load();
   }
-=======
-  async function mark(member: Row, status: Status) {
-    if (busyId) return;
-    setBusyId(member.id);
-    setError("");
-    const previous = rows;
-    setRows((list) => list.map((r) => (r.id === member.id ? { ...r, status } : r)));
-    try {
-      const { data, error: rpcError } = await supabase.rpc("ml_mark", {
-        p_token: token,
-        p_member_id: member.id,
-        p_status: status,
-      });
-      const result = data as { ok: boolean; message?: string } | null;
-      if (rpcError || !result?.ok) {
-        setRows(previous);
-        setError(result?.message || rpcError?.message || "Enregistrement impossible.");
-      }
-    } catch {
-      setRows(previous);
-      setError("Connexion impossible. Vérifie ton réseau et réessaie.");
-    } finally {
-      setBusyId("");
-    }
-  }
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((m) => `${m.first_name} ${m.last_name} ${m.last_name} ${m.first_name}`.toLowerCase().includes(q));
-  }, [rows, query]);
-
-  const present = rows.filter((r) => r.status === "Présent").length;
-  const dateText = sheet?.start
-    ? new Date(sheet.start).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })
-    : "";
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
 
   return (
     <div className="login-screen" style={{ alignItems: "flex-start" }}>
@@ -840,6 +769,9 @@ export default function ManagerLink() {
           <>
             <h2 style={{ margin: "0 0 4px", fontSize: 18, textAlign: "center" }}>{sheet.name}</h2>
             <p style={{ margin: "0 0 8px", textAlign: "center" }}>{dateText}</p>
+            {sheet.state === "ok" && !sheet.locked && sheet.auto_close_at && (
+              <p style={{ margin: "0 0 8px", textAlign: "center", fontSize: 13, color: "#667085" }}>Clôture automatique de l'appel à {fmtTime(sheet.auto_close_at)}</p>
+            )}
           </>
         )}
 
@@ -847,13 +779,13 @@ export default function ManagerLink() {
           <div className="error-box" role="alert">{CLOSED_MESSAGE[sheet.state]}</div>
         )}
 
-<<<<<<< HEAD
         {(!online || queue.length > 0) && (
           <div
             role="status"
             style={{ margin: "8px 0", padding: "10px 12px", borderRadius: 10, background: "#fff8e6", border: "1px solid #f5d78a", color: "#8a5a00", fontWeight: 700, fontSize: 14 }}
           >
             {!online ? "Hors ligne : tes pointages sont gardés sur ce téléphone et seront envoyés dès que le réseau revient." : "Envoi en attente."}
+            {sheet?.auto_close_at && !locked ? ` Clôture automatique à ${fmtTime(sheet.auto_close_at)} : envoie-les avant.` : ""}
             {queue.length > 0 && (
               <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                 <span>{queue.length} pointage{queue.length > 1 ? "s" : ""} pas encore envoyé{queue.length > 1 ? "s" : ""}</span>
@@ -901,7 +833,7 @@ export default function ManagerLink() {
             </p>
             {locked && (
               <div role="status" style={{ margin: "8px 0", padding: "10px 12px", borderRadius: 10, background: "#fef3f2", border: "1px solid #fecdca", color: "#b42318", fontWeight: 700, fontSize: 14 }}>
-                🔒 Appel terminé et verrouillé{sheet?.locked_by ? ` par ${sheet.locked_by}` : ""}
+                {sheet?.locked_auto ? "🔒 Appel clôturé automatiquement" : <>🔒 Appel terminé et verrouillé{sheet?.locked_by ? ` par ${sheet.locked_by}` : ""}</>}
                 {sheet?.locked_at ? ` le ${new Date(sheet.locked_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}` : ""}.
                 Plus aucun pointage n'est possible avec ce lien.
               </div>
@@ -929,7 +861,7 @@ export default function ManagerLink() {
                 </div>
 
                 <button type="button" className="primary full" style={{ marginBottom: 12 }} onClick={() => void openSummary()}>
-                  {locked ? "Voir le compte rendu" : "Terminer l'appel"}
+                  {locked ? "Voir le compte rendu" : "Compte rendu et fin d'appel"}
                 </button>
 
                 {summary && (
@@ -954,7 +886,7 @@ export default function ManagerLink() {
                       <button type="button" className="secondary full" onClick={() => void copySummary()}>{copied ? "Copié" : "Copier le texte"}</button>
                       {!locked && (
                         <button type="button" className="primary full" style={{ background: "#b42318", borderColor: "#b42318" }} onClick={() => void finish()}>
-                          🔒 Verrouiller l'appel (terminé)
+                          🔒 Terminer maintenant (sinon clôture automatique)
                         </button>
                       )}
                       <button type="button" className="secondary full" onClick={() => setSummary(null)}>Fermer</button>
@@ -1011,64 +943,6 @@ export default function ManagerLink() {
             )}
 
             {tab === "invites" && <Guests token={token} actor={actor} locked={locked} />}
-=======
-        {!booting && sheet?.found && sheet.state === "ok" && (
-          <>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", margin: "6px 0 10px" }}>
-              <strong style={{ color: "#18794e" }}>{present} présent{present > 1 ? "s" : ""} / {rows.length}</strong>
-              <button type="button" className="secondary" style={{ minHeight: 34, padding: "5px 12px" }} onClick={() => void load()}>
-                <RefreshCw size={15} /> Actualiser
-              </button>
-            </div>
-
-            <div className="input-icon">
-              <Search size={18} />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Chercher un membre"
-                autoComplete="off"
-                aria-label="Chercher un membre"
-              />
-            </div>
-
-            {filtered.map((m) => (
-              <div
-                key={m.id}
-                style={{ padding: "10px 0", borderBottom: "1px solid #e6e8ec", opacity: busyId === m.id ? 0.6 : 1 }}
-              >
-                <div style={{ fontWeight: 700, marginBottom: 6 }}>{m.last_name} {m.first_name}</div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  {BUTTONS.map((b) => {
-                    const on = m.status === b.value;
-                    return (
-                      <button
-                        key={b.value}
-                        type="button"
-                        disabled={!!busyId}
-                        onClick={() => void mark(m, b.value)}
-                        aria-pressed={on}
-                        style={{
-                          flex: 1,
-                          minHeight: 40,
-                          borderRadius: 8,
-                          fontWeight: 700,
-                          cursor: "pointer",
-                          border: `2px solid ${b.color}`,
-                          background: on ? b.color : "#fff",
-                          color: on ? "#fff" : b.color,
-                        }}
-                      >
-                        {b.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-
-            {!filtered.length && <EmptyState compact icon="search" title="Aucun membre trouvé" hint="Vérifie l'orthographe." />}
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
           </>
         )}
 
@@ -1077,11 +951,4 @@ export default function ManagerLink() {
       </div>
     </div>
   );
-<<<<<<< HEAD
 }
-
-
-
-=======
-}
->>>>>>> 5f1e59fa12d95269b94b23c3fdcabedf95b63819
