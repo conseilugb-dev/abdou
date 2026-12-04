@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@jridgewell/gen-mapping": "^0.3.13",
     "@supabase/supabase-js": "^2.117.3",
     "jspdf": "^2.5.2",
     "jspdf-autotable": "^3.8.4",

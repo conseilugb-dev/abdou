@@ -242,9 +242,8 @@ export default function Dashboard() {
     <>
       <PageHeader
         title="Tableau de bord"
-        description={`Salam${firstName ? `, ${firstName}` : ""} · ${new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}. Ce qui est à faire, ce qui arrive et comment évolue la présence.`}
+        description={`Salam${firstName ? `, ${firstName}` : ""} · ${new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}. Consultez les tâches à effectuer, les événements à venir, les activités du jour et l’évolution des présences. Générez et partagez le code QR ainsi que le lien permettant aux responsables de scanner les membres et d’enregistrer leurs présences. Les activités sont créées automatiquement chaque mois : aucune création manuelle n’est nécessaire.`}
       />
-
       <div className="dash-rings">
         {[
           {

@@ -1,0 +1,65 @@
+/* ============================================================
+   Animations légères (conçues pour ne pas ralentir les longues listes,
+   comme la liste des membres, et pour rester fluides sur téléphone).
+   Règles : pas d'animation sur chaque ligne de tableau, pas d'animation infinie
+   sur de nombreux éléments, uniquement transform / opacity.
+   ============================================================ */
+
+@keyframes slide-in-left { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+@keyframes slide-down { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+@keyframes float-y { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes bounce-in { 0% { opacity: 0; transform: scale(.7); } 60% { opacity: 1; transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---------- Apparition de la page (quelques blocs seulement) ---------- */
+.content > * { animation: rise .4s ease both; }
+.content > *:nth-child(2) { animation-delay: .05s; }
+.content > *:nth-child(3) { animation-delay: .1s; }
+.content > *:nth-child(n+4) { animation-delay: .15s; }
+.page-header h1::after { transform-origin: left; animation: grow-x .5s .1s ease both; }
+
+/* ---------- Menu latéral ---------- */
+.sidebar nav .nav-link { animation: slide-in-left .35s ease both; }
+.sidebar nav .nav-link:nth-child(2) { animation-delay: .04s; }
+.sidebar nav .nav-link:nth-child(3) { animation-delay: .08s; }
+.sidebar nav .nav-link:nth-child(4) { animation-delay: .12s; }
+.sidebar nav .nav-link:nth-child(5) { animation-delay: .16s; }
+.sidebar nav .nav-link:nth-child(n+6) { animation-delay: .2s; }
+.nav-link { transition: background .15s ease, color .15s ease, transform .15s ease; }
+.nav-link:hover { transform: translateX(3px); }
+.nav-link:active { transform: scale(.97); }
+.login-logo, .auth-hero-logo { animation: float-y 4s ease-in-out infinite; }   /* un seul élément */
+
+/* ---------- Boutons ---------- */
+.primary:hover:not(:disabled), .secondary:hover:not(:disabled) { transform: translateY(-1px); }
+.icon-btn { transition: background .12s ease, color .12s ease, transform .12s ease; }
+.icon-btn:active { transform: scale(.92); }
+
+/* ---------- Cartes (survol sur ordinateur uniquement) ---------- */
+@media (hover: hover) {
+  .stat-card, .act-card { transition: transform .18s ease, box-shadow .18s ease; }
+  .stat-card:hover, .act-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+  .avatar:hover { transform: scale(1.08); }
+}
+.act-card:nth-child(-n+8) { animation: rise .4s ease both; }                   /* seulement les 8 premières */
+.type-tab { transition: transform .15s ease, background .15s ease, color .15s ease; }
+.type-tab:active { transform: scale(.96); }
+
+/* ---------- Formulaires et messages ---------- */
+input, select, textarea { transition: border-color .15s ease, box-shadow .15s ease; }
+.error-box { animation: shake .4s ease both; }
+.success-box { animation: slide-down .3s ease both; }
+
+/* ---------- Fenêtres ---------- */
+.modal-backdrop { animation: fade .18s ease both; }
+.modal { animation: pop .25s ease both; }
+
+/* ---------- Chargement ---------- */
+.spinner { width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin .8s linear infinite; }
+
+/* ---------- Respecter « réduire les animations » ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
