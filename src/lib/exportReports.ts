@@ -244,28 +244,28 @@ function sheetByActivity(acts: ActInfo[]): RSheet {
 function sheetMemberStats(stats: MStat[]): RSheet {
   const sorted = [...stats].sort((a, b) => a.m.last_name.localeCompare(b.m.last_name, "fr") || a.m.first_name.localeCompare(b.m.first_name, "fr"));
   const rows = sorted.map((s) => [
-    s.m.member_number, fullName(s.m), s.m.status === "active" ? "Actif" : "Inactif", s.m.function_name ?? "", s.m.ufr ?? "",
+    fullName(s.m), s.m.status === "active" ? "Actif" : "Inactif", s.m.function_name ?? "", s.m.ufr ?? "",
     s.held, s.p, s.e, s.x, s.held ? s.rate : "", s.qr, s.manual, s.delay ?? "", s.maxP, D(s.first), D(s.last), s.streak, s.max,
   ] as Cell[]);
   const P = sum(stats.map((s) => s.p)), E = sum(stats.map((s) => s.e)), X = sum(stats.map((s) => s.x));
   return {
     name: "Par membre", title: "Statistiques de présence par membre",
-    head: ["N° membre", "Membre", "Statut", "Fonction", "UFR", "Appels concernés", "Présences", "Excusés", "Absences", "Taux (%)", "Présences QR", "Présences manuelles", "Retard moyen (min, − = en avance)", "Plus longue série de présences", "1re présence", "Dernière présence", "Absences d'affilée (en cours)", "Absences d'affilée (max)"],
-    rows, totals: rows.length ? ["TOTAL", `${rows.length} membre(s)`, "", "", "", "", P, E, X, pct(P, P + E + X), sum(stats.map((s) => s.qr)), sum(stats.map((s) => s.manual)), "", "", "", "", "", ""] : undefined,
+    head: ["Membre", "Statut", "Fonction", "UFR", "Appels concernés", "Présences", "Excusés", "Absences", "Taux (%)", "Présences QR", "Présences manuelles", "Retard moyen (min, − = en avance)", "Plus longue série de présences", "1re présence", "Dernière présence", "Absences d'affilée (en cours)", "Absences d'affilée (max)"],
+    rows, totals: rows.length ? [`TOTAL — ${rows.length} membre(s)`, "", "", "", "", P, E, X, pct(P, P + E + X), sum(stats.map((s) => s.qr)), sum(stats.map((s) => s.manual)), "", "", "", "", "", ""] : undefined,
   };
 }
 
 function sheetMemberInfo(members: RMember[]): RSheet {
   const sorted = [...members].sort((a, b) => a.last_name.localeCompare(b.last_name, "fr") || a.first_name.localeCompare(b.first_name, "fr"));
   const rows = sorted.map((m) => [
-    m.member_number, m.first_name, m.last_name, m.gender === "M" ? "Masculin" : m.gender === "F" ? "Féminin" : (m.gender ?? ""), D(m.birth_date), m.birth_date ? Math.floor((Date.now() - new Date(m.birth_date).getTime()) / 31557600000) : "", m.email ?? "", m.phone ?? "", m.locality ?? "",
+    m.first_name, m.last_name, m.gender === "M" ? "Masculin" : m.gender === "F" ? "Féminin" : (m.gender ?? ""), D(m.birth_date), m.birth_date ? Math.floor((Date.now() - new Date(m.birth_date).getTime()) / 31557600000) : "", m.email ?? "", m.phone ?? "", m.locality ?? "",
     m.function_name ?? "", m.ufr ?? "", m.study_field ?? "", m.study_level ?? "", m.join_year ?? "", m.guardian_phone ?? "",
     m.blood_group ?? "", m.scholarship ?? "", m.medical_notes ?? "", m.room_number ?? "", m.status === "active" ? "Actif" : "Inactif",
   ] as Cell[]);
   const actifs = members.filter((m) => m.status === "active").length;
   return {
     name: "Fiches membres", title: "Fiches des membres",
-    head: ["N° membre", "Prénom", "Nom", "Sexe", "Naissance", "Âge", "E-mail", "Téléphone", "Adresse", "Poste (section de base)", "UFR", "Filière", "Niveau", "Année d'adhésion", "Tél. tuteur", "Groupe sanguin", "Boursier", "Maladie chronique ou allergies", "Chambre", "Statut"],
+    head: ["Prénom", "Nom", "Sexe", "Naissance", "Âge", "E-mail", "Téléphone", "Adresse", "Poste (section de base)", "UFR", "Filière", "Niveau", "Année d'adhésion", "Tél. tuteur", "Groupe sanguin", "Boursier", "Maladie chronique ou allergies", "Chambre", "Statut"],
     rows, note: `${members.length} membre(s) dont ${actifs} actif(s) et ${members.length - actifs} inactif(s).`,
   };
 }

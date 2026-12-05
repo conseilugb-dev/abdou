@@ -59,11 +59,11 @@ function countField(list: M[], f: Field): [string, number][] {
   return rows;
 }
 
-const FULL_HEAD = ["N° membre", "Nom", "Prénom", "Téléphone", "Email", "Sexe", "Boursier", "Groupe sanguin", "Poste (section de base)", "UFR", "Niveau d'étude", "Logement au campus", "Maladie chronique ou allergies"];
-const fullRow = (m: M): string[] => [m.member_number || "", m.last_name, m.first_name, m.phone || "", m.email || "", fixSexe(clean(m.gender)), m.scholarship || "", m.blood_group || "",
+const FULL_HEAD = ["Nom", "Prénom", "Téléphone", "Email", "Sexe", "Boursier", "Groupe sanguin", "Poste (section de base)", "UFR", "Niveau d'étude", "Logement au campus", "Maladie chronique ou allergies"];
+const fullRow = (m: M): string[] => [m.last_name, m.first_name, m.phone || "", m.email || "", fixSexe(clean(m.gender)), m.scholarship || "", m.blood_group || "",
   m.function_name || "", m.ufr || "", m.study_level || "", m.locality || "", m.medical_notes || ""];
-const PDF_HEAD = ["N° membre", "Nom", "Prénom", "Téléphone", "Sexe", "Boursier", "UFR", "Niveau d'étude", "Logement au campus"];
-const pdfRow = (m: M): string[] => [m.member_number || "", m.last_name, m.first_name, m.phone || "", fixSexe(clean(m.gender)), m.scholarship || "", m.ufr || "", m.study_level || "", m.locality || ""];
+const PDF_HEAD = ["Nom", "Prénom", "Téléphone", "Sexe", "Boursier", "UFR", "Niveau d'étude", "Logement au campus"];
+const pdfRow = (m: M): string[] => [m.last_name, m.first_name, m.phone || "", fixSexe(clean(m.gender)), m.scholarship || "", m.ufr || "", m.study_level || "", m.locality || ""];
 const byName = (a: M, b: M) => `${a.last_name} ${a.first_name}`.localeCompare(`${b.last_name} ${b.first_name}`, "fr");
 
 export default function ProfileStats() {

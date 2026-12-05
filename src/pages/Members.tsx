@@ -181,7 +181,13 @@ export default function Members() {
       ?`Masquer ${m.first_name} ${m.last_name} ?\n\nCe membre ne sera plus compté dans les statistiques, les relances et les listes de présence. Son historique est conservé et vous pourrez le réactiver à tout moment.`
       :`Réactiver ${m.first_name} ${m.last_name} ?\n\nIl sera de nouveau compté dans les statistiques et les listes de présence.`;
     if(!confirm(msg))return;
-    const {data,error}=await supabase.from("members").update({status}).eq("id",m.id).select();
+    let reason:string|null=null;
+    if(status==="inactive"){
+      const answer=window.prompt("Motif d'archivage (facultatif, 200 caractères max) :\nEx. : diplômé, a quitté l'université, déménagé…","");
+      if(answer===null)return;
+      reason=answer.trim().slice(0,200)||null;
+    }
+    const {data,error}=await supabase.from("members").update(status==="inactive"?{status,archive_reason:reason}:{status}).eq("id",m.id).select();
     if(error){alert("Impossible de modifier le statut : "+error.message);return;}
     if(!data||!data.length){alert("Modification refusée : seuls les administrateurs et les responsables peuvent modifier un membre.");return;}
     if(detail&&detail.id===m.id)setDetail(data[0] as Member);
@@ -189,8 +195,12 @@ export default function Members() {
     loadStats().then(setStats).catch(()=>setStatsErr(true));
   }
   async function remove(id:string){
-    if(!confirm("Supprimer ce membre ?")) return;
-    await supabase.from("members").delete().eq("id",id); load();
+    const m=members.find(x=>x.id===id);
+    const nom=m?`${m.first_name} ${m.last_name}`:"ce membre";
+    if(!confirm(`Supprimer DÉFINITIVEMENT ${nom} ?\n\nSa fiche ET tout son historique de présences seront effacés, sans retour possible.\n\nPour le garder en archive (réactivable et téléchargeable), utilisez plutôt « Archiver » ou « Masquer ».`)) return;
+    const {error}=await supabase.from("members").delete().eq("id",id);
+    if(error){alert("Suppression impossible : "+error.message);return;}
+    load();
   }
 
   // ----- Import Excel / CSV -----
@@ -274,18 +284,22 @@ export default function Members() {
   const filtered=members.filter(m=>(view==="all"||m.status===view)&&(!fSection||(fSection==="__none"?!m.ufr:m.ufr===fSection))&&(!fLevel||m.study_level===fLevel)&&(!fField||(m.study_field||"").trim()===fField)&&`${m.first_name} ${m.last_name} ${m.phone||""} ${m.email||""}`.toLowerCase().includes(q.toLowerCase()));
   const sorted=[...filtered].sort((a,b)=>{const r=collator.compare(sortValue(a),sortValue(b));return sortDir==="asc"?r:-r;});
 
-  function exportExcel(){
-    const rows=sorted.map(m=>({
-      "N° membre":m.member_number,"Prénom":m.first_name,"Nom":m.last_name,"Email":m.email||"","Téléphone":m.phone||"","Logement au campus":m.locality||"","Numéro de chambre":m.room_number||"",
+  function writeExcel(list:Member[],archive:boolean){
+    const rows=list.map(m=>({
+      "Prénom":m.first_name,"Nom":m.last_name,"Email":m.email||"","Téléphone":m.phone||"","Logement au campus":m.locality||"","Numéro de chambre":m.room_number||"",
       "Filière":m.study_field||"","Niveau d’étude":m.study_level||"","UFR":m.ufr||"",
       "Groupe sanguin":m.blood_group||"",
       "Sexe":m.gender==="M"?"Masculin":m.gender==="F"?"Féminin":(m.gender||""),"Boursier":m.scholarship||"","Poste dans la section de base":m.function_name||"","Maladie chronique ou allergies":m.medical_notes||"","Date de naissance":m.birth_date||"","Statut":m.status==="active"?"Actif":"Ancien membre","Photo (lien)":m.photo_url||"","Notes":m.notes||"","Créé le":(m.created_at||"").slice(0,10),
+      ...(archive?{"Archivé le":(m.archived_at||"").slice(0,10),"Motif d'archivage":m.archive_reason||""}:{}),
     }));
     const ws=XLSX.utils.json_to_sheet(rows);
     ws["!cols"]=Object.keys(rows[0]||{}).map(k=>({wch:Math.max(12,k.length+2)}));
-    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Membres");
-    XLSX.writeFile(wb,`membres-${new Date().toISOString().slice(0,10)}.xlsx`);
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,archive?"Archives":"Membres");
+    XLSX.writeFile(wb,`${archive?"archives-membres":"membres"}-${new Date().toISOString().slice(0,10)}.xlsx`);
   }
+  const archived=members.filter(m=>m.status==="inactive").sort((a,b)=>(b.archived_at||b.updated_at||"").localeCompare(a.archived_at||a.updated_at||""));
+  function exportExcel(){writeExcel(sorted,false);}
+  function exportArchive(){writeExcel(archived,true);}
 
   return <><PageHeader title="Membres" description={`${counts.active} membre(s) actif(s)${counts.inactive?` · ${counts.inactive} ancien(s) membre(s) masqué(s)`:""}.`} action={<div className="att-actions"><button className="secondary" disabled={!sorted.length} onClick={exportExcel}><Download size={18}/> Exporter</button><button className="secondary" onClick={()=>{setImpOpen(true);setImp(null);setImpMsg("");}}><Upload size={18}/> Importer</button><button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Ajouter un membre</button></div>}/>
     <div className="toolbar"><div className="input-icon search"><Search size={18}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Rechercher…"/></div>
@@ -303,8 +317,12 @@ export default function Members() {
       {(fSection||fLevel||fField)&&<button type="button" className="secondary" onClick={()=>{setFSection("");setFLevel("");setFField("");}}>Effacer les filtres</button>}
       </div>
     <div className="type-tabs">{([["active",`Membres actifs (${counts.active})`],["inactive",`Anciens membres (${counts.inactive})`],["all","Tous"]] as ["active"|"inactive"|"all",string][]).map(([k,l])=><button type="button" key={k} className={`type-tab${view===k?" on":""}`} onClick={()=>setView(k)}>{l}</button>)}</div>
-    <div className="panel table-wrap"><table><thead><tr><th style={thSort} onClick={()=>sortBy("first_name")}>Prénom{arrow("first_name")}</th><th style={thSort} onClick={()=>sortBy("last_name")}>Nom{arrow("last_name")}</th><th>Téléphone</th><th>Statut</th><th>Actions et carte</th></tr></thead>
-    <tbody>{sorted.map(m=><tr key={m.id} onClick={()=>openDetail(m)} style={{cursor:"pointer",opacity:m.status==="inactive"?.6:1}} title="Voir la fiche du membre"><td><span style={{display:"inline-flex",alignItems:"center",gap:10}}><Avatar first={m.first_name} last={m.last_name} photoUrl={m.photo_url}/>{m.first_name}</span></td><td>{m.last_name}</td><td>{m.phone||"—"}</td><td><StatusBadge kind={m.status==="active"?"member":"former"}/></td><td><button className="icon-btn" title="Carte de membre (QR)" onClick={e=>{e.stopPropagation();openDetail(m);setCardOpen(true);}}><QrCode size={17}/></button><button className="icon-btn" title="Voir la fiche" onClick={e=>{e.stopPropagation();openDetail(m);}}><UserRoundPen size={17}/></button><button className="icon-btn" title={m.status==="active"?"Masquer (ancien membre)":"Réactiver"} onClick={e=>{e.stopPropagation();setStatus(m,m.status==="active"?"inactive":"active");}}>{m.status==="active"?<UserX size={17}/>:<UserCheck size={17}/>}</button><button className="icon-btn danger" title="Supprimer" onClick={e=>{e.stopPropagation();remove(m.id);}}><Trash2 size={17}/></button></td></tr>)}</tbody></table>{!filtered.length&&<EmptyState icon={q?"search":"members"} title={view==="inactive"&&!q?"Aucun ancien membre masqué":q?"Aucun membre trouvé":"Aucun membre pour le moment"} hint={q?"Essaie un autre nom ou numéro.":view==="inactive"?undefined:"Ajoute le premier membre ou importe un fichier Excel."} actions={q?[{label:"Effacer la recherche",onClick:()=>setQ(""),variant:"secondary"}]:view==="inactive"?undefined:[{label:"Ajouter un membre",onClick:()=>setOpen(true)},{label:"Importer un fichier",onClick:()=>{setImpOpen(true);setImp(null);setImpMsg("");},variant:"secondary"}]}/>}</div>
+    {view==="inactive"&&<div className="panel" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",margin:"0 0 14px"}}>
+      <div style={{minWidth:0}}><strong>Archives</strong><div className="muted" style={{fontSize:13.5,marginTop:2}}>{counts.inactive} ancien(s) membre(s) conservé(s) avec tout leur historique. Ils ne comptent plus dans les statistiques, les relances ni les listes de présence. Utilisez « Réactiver » pour les remettre parmi les membres actifs.</div></div>
+      <button type="button" className="secondary" disabled={!archived.length} onClick={exportArchive}><Download size={18}/> Télécharger les archives (Excel)</button>
+    </div>}
+    <div className="panel table-wrap"><table><thead><tr><th style={thSort} onClick={()=>sortBy("first_name")}>Prénom{arrow("first_name")}</th><th style={thSort} onClick={()=>sortBy("last_name")}>Nom{arrow("last_name")}</th><th>Téléphone</th><th>Statut</th>{view==="inactive"&&<th>Archivé le</th>}<th>Actions et carte</th></tr></thead>
+    <tbody>{sorted.map(m=><tr key={m.id} onClick={()=>openDetail(m)} style={{cursor:"pointer",opacity:m.status==="inactive"?.6:1}} title="Voir la fiche du membre"><td><span style={{display:"inline-flex",alignItems:"center",gap:10}}><Avatar first={m.first_name} last={m.last_name} photoUrl={m.photo_url}/>{m.first_name}</span></td><td>{m.last_name}</td><td>{m.phone||"—"}</td><td><StatusBadge kind={m.status==="active"?"member":"former"}/></td>{view==="inactive"&&<td>{m.archived_at?new Date(m.archived_at).toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"}):"—"}{m.archive_reason&&<div className="muted" style={{fontSize:12,maxWidth:220,overflowWrap:"anywhere"}}>{m.archive_reason}</div>}</td>}<td><button className="icon-btn" title="Carte de membre (QR)" onClick={e=>{e.stopPropagation();openDetail(m);setCardOpen(true);}}><QrCode size={17}/></button><button className="icon-btn" title="Voir la fiche" onClick={e=>{e.stopPropagation();openDetail(m);}}><UserRoundPen size={17}/></button>{m.status==="active"?<button className="icon-btn" title="Archiver (ancien membre)" onClick={e=>{e.stopPropagation();setStatus(m,"inactive");}}><UserX size={17}/></button>:<button type="button" className="secondary" style={{padding:"6px 10px",fontSize:13}} title="Réactiver ce membre" onClick={e=>{e.stopPropagation();setStatus(m,"active");}}><UserCheck size={16}/> Réactiver</button>}<button className="icon-btn danger" title="Supprimer" onClick={e=>{e.stopPropagation();remove(m.id);}}><Trash2 size={17}/></button></td></tr>)}</tbody></table>{!filtered.length&&<EmptyState icon={q?"search":"members"} title={view==="inactive"&&!q?"Aucun ancien membre masqué":q?"Aucun membre trouvé":"Aucun membre pour le moment"} hint={q?"Essaie un autre nom ou numéro.":view==="inactive"?undefined:"Ajoute le premier membre ou importe un fichier Excel."} actions={q?[{label:"Effacer la recherche",onClick:()=>setQ(""),variant:"secondary"}]:view==="inactive"?undefined:[{label:"Ajouter un membre",onClick:()=>setOpen(true)},{label:"Importer un fichier",onClick:()=>{setImpOpen(true);setImp(null);setImpMsg("");},variant:"secondary"}]}/>}</div>
     {open&&<div className="modal-backdrop"><form className="modal" onSubmit={add}><div className="modal-head"><h2>Nouveau membre</h2><button type="button" className="icon-btn" onClick={()=>setOpen(false)}>×</button></div>
       <div className="form-grid">{FIELD_DEFS.map(f=>renderField(f,form,setForm))}<PhotoField/></div>
       <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setOpen(false)}>Annuler</button><button className="primary">Enregistrer</button></div>
