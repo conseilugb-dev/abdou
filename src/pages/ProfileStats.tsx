@@ -219,7 +219,7 @@ export default function ProfileStats() {
               <button className="primary" onClick={() => setSel(null)}>Fermer</button>
             </div>
           </div>
-        </div>)}
+        </div>)}     
     </>
   );
 }

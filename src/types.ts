@@ -38,6 +38,8 @@ export interface Member {
   scholarship: string | null;
   medical_notes: string | null;
   status: MemberStatus;
+  archived_at?: string | null;
+  archive_reason?: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
