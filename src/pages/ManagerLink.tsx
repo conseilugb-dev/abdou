@@ -262,12 +262,16 @@ function Scanner({ onScan, onMarked }: { onScan: (code: string) => Promise<ScanO
 
 /* ---------------------------------------------------------------- Invités */
 
-type Guest = { id: string; first_name: string; last_name: string };
+type Guest = { id: string; first_name: string; last_name: string; phone?: string | null };
+
+// Téléphone facultatif : chiffres, espaces, + ( ) . - (6 à 30 caractères)
+const PHONE_RE = /^[0-9+ ().-]{6,30}$/;
 
 function Guests({ token, actor, locked }: { token: string; actor: string; locked: boolean }) {
   const [guests, setGuests] = useState<Guest[]>([]);
   const [lastName, setLastName] = useState("");
   const [firstName, setFirstName] = useState("");
+  const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -295,12 +299,18 @@ function Guests({ token, actor, locked }: { token: string; actor: string; locked
 
   async function add(e: FormEvent) {
     e.preventDefault();
+    const cleanPhone = phone.trim();
+    if (cleanPhone && !PHONE_RE.test(cleanPhone)) {
+      setError("Numéro de téléphone invalide (chiffres, espaces et + uniquement).");
+      return;
+    }
     setBusy(true);
     setError("");
     const { data, error: rpcError } = await supabase.rpc("ml_add_guest", {
       p_token: token,
       p_first_name: firstName,
       p_last_name: lastName,
+      p_phone: cleanPhone || null,
       p_actor: actor,
     });
     setBusy(false);
@@ -311,6 +321,7 @@ function Guests({ token, actor, locked }: { token: string; actor: string; locked
     }
     setLastName("");
     setFirstName("");
+    setPhone("");
     await load();
     lastNameRef.current?.focus();
   }
@@ -330,7 +341,7 @@ function Guests({ token, actor, locked }: { token: string; actor: string; locked
   return (
     <div>
       <p style={{ margin: "6px 0 12px", fontSize: 14, color: "#667085" }}>
-        Personnes extérieures à l'organisation : note seulement leur nom et leur prénom. Elles ne comptent pas dans les statistiques des membres.
+        Personnes extérieures à l'organisation : note leur nom et leur prénom, et leur téléphone si elles le souhaitent (facultatif). Elles ne comptent pas dans les statistiques des membres.
       </p>
       {locked && <div className="error-box" role="alert">Appel verrouillé : la liste des invités ne peut plus être modifiée.</div>}
       {!locked && <form onSubmit={add}>
@@ -342,6 +353,10 @@ function Guests({ token, actor, locked }: { token: string; actor: string; locked
           <label>
             Prénom
             <input required value={firstName} onChange={(e) => setFirstName(e.target.value)} maxLength={80} autoComplete="off" />
+          </label>
+          <label>
+            Téléphone (facultatif)
+            <input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={30} autoComplete="off" placeholder="Ex. 77 123 45 67" />
           </label>
         </div>
         <div style={{ marginTop: 12 }}>
@@ -356,7 +371,10 @@ function Guests({ token, actor, locked }: { token: string; actor: string; locked
       {!loading && !guests.length && !error && <EmptyState compact icon="guests" title="Aucun invité" hint="Ajoute les personnes extérieures ci-dessus." />}
       {guests.map((g) => (
         <div key={g.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #e6e8ec" }}>
-          <span style={{ fontWeight: 700 }}>{g.first_name} {g.last_name}</span>
+          <span style={{ fontWeight: 700 }}>
+            {g.first_name} {g.last_name}
+            {g.phone && <span style={{ display: "block", fontWeight: 400, fontSize: 12.5, color: "#667085" }}>{g.phone}</span>}
+          </span>
           {!locked && (
             <button type="button" className="icon-btn danger" title="Retirer" onClick={() => void remove(g)}>
               <Trash2 size={17} />

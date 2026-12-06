@@ -9,6 +9,7 @@ import CheckIn from "./pages/CheckIn";
 import MemberCard from "./pages/MemberCard";
 import Scan from "./pages/Scan";
 import ManagerLink from "./pages/ManagerLink";
+import Signup from "./pages/Signup";
 
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
@@ -149,6 +150,7 @@ export default function App() {
       <Route path="/checkin/:token" element={<CheckIn />} />
       <Route path="/card/:token" element={<MemberCard />} />
       <Route path="/m/:token" element={<ManagerLink />} />
+      <Route path="/inscription/:token" element={<Signup />} />
 
       <Route
         path="/login"

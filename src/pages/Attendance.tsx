@@ -3,12 +3,13 @@ import StatusBadge from "../components/StatusBadge";
 import Avatar from "../components/Avatar";
 import EmptyState from "../components/EmptyState";
 import { Link } from "react-router-dom";
-import { ArrowLeft, CalendarDays, Check, Clock, MapPin, QrCode, ScanLine, Search, UserPlus, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, Clock, MapPin, QrCode, ScanLine, Search, Share2, UserPlus, X } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "../lib/supabase";
 import { siteUrl } from "../lib/site";
 import PageHeader from "../components/PageHeader";
 import ActivityGuests from "../components/ActivityGuests";
+import ManagerLinkShare from "../components/ManagerLinkShare";
 import type { Activity } from "../types";
 
 type MemberName = { id: string; first_name: string; last_name: string };
@@ -84,6 +85,7 @@ export default function Attendance() {
   const [info, setInfo] = useState("");
   const [showGuests, setShowGuests] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [showShare, setShowShare] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [fresh, setFresh] = useState<Set<string>>(new Set()); // membres qu'on vient de marquer (animation)
   const [celebrate, setCelebrate] = useState(false);
@@ -277,6 +279,9 @@ export default function Attendance() {
             <button type="button" className="primary" onClick={() => setShowQr(true)}>
               <QrCode size={16} /> QR code
             </button>
+            <button type="button" className="primary" onClick={() => setShowShare(true)}>
+              <Share2 size={16} /> Lien à partager
+            </button>
             <button type="button" className="primary" onClick={() => setShowGuests(true)}>
               <UserPlus size={16} /> Invités{guestCount > 0 ? ` (${guestCount})` : ""}
             </button>
@@ -306,6 +311,10 @@ export default function Attendance() {
           </div>
         );
       })()}
+
+      {showShare && current && (
+        <ManagerLinkShare activity={current} onClose={() => setShowShare(false)} />
+      )}
 
       {showGuests && current && (
         <ActivityGuests activity={current} onClose={() => setShowGuests(false)} onChanged={loadGuestCount} />

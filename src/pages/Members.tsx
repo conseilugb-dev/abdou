@@ -7,6 +7,7 @@ import { Download, MessageCircle, Phone, Plus, QrCode, Search, Trash2, UserCheck
 import * as XLSX from "xlsx";
 import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
+import SignupManager from "../components/SignupManager";
 import type { Member } from "../types";
 import { fmtDate, GOUDI, loadStats, type StatsData } from "../lib/stats";
 import { siteUrl } from "../lib/site";
@@ -14,7 +15,7 @@ import { siteUrl } from "../lib/site";
 export default function Members() {
   const [members,setMembers]=useState<Member[]>([]);
   const [q,setQ]=useState("");
-  type SortKey="last_name"|"first_name"|"member_number"|"created_at";
+  type SortKey="last_name"|"first_name"|"created_at";
   const [sortKey,setSortKey]=useState<SortKey>("last_name");
   const [sortDir,setSortDir]=useState<"asc"|"desc">("asc");
   const [fSection,setFSection]=useState("");
@@ -276,7 +277,7 @@ export default function Members() {
 
   const counts={active:members.filter(m=>m.status==="active").length,inactive:members.filter(m=>m.status==="inactive").length};
   const collator=new Intl.Collator("fr",{sensitivity:"base",numeric:true});
-  const sortValue=(m:Member)=>sortKey==="last_name"?`${m.last_name} ${m.first_name}`:sortKey==="first_name"?`${m.first_name} ${m.last_name}`:sortKey==="member_number"?(m.member_number||""):(m.created_at||"");
+  const sortValue=(m:Member)=>sortKey==="last_name"?`${m.last_name} ${m.first_name}`:sortKey==="first_name"?`${m.first_name} ${m.last_name}`:(m.created_at||"");
   const sortBy=(k:SortKey)=>{if(sortKey===k)setSortDir(d=>d==="asc"?"desc":"asc");else{setSortKey(k);setSortDir("asc");}};
   const arrow=(k:SortKey)=>sortKey===k?(sortDir==="asc"?" ▲":" ▼"):"";
   const thSort={cursor:"pointer",userSelect:"none"} as const;
@@ -301,14 +302,13 @@ export default function Members() {
   function exportExcel(){writeExcel(sorted,false);}
   function exportArchive(){writeExcel(archived,true);}
 
-  return <><PageHeader title="Membres" description={`${counts.active} membre(s) actif(s)${counts.inactive?` · ${counts.inactive} ancien(s) membre(s) masqué(s)`:""}.`} action={<div className="att-actions"><button className="secondary" disabled={!sorted.length} onClick={exportExcel}><Download size={18}/> Exporter</button><button className="secondary" onClick={()=>{setImpOpen(true);setImp(null);setImpMsg("");}}><Upload size={18}/> Importer</button><button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Ajouter un membre</button></div>}/>
+  return <><PageHeader title="Membres" description={`${counts.active} membre(s) actif(s)${counts.inactive?` · ${counts.inactive} ancien(s) membre(s) masqué(s)`:""}.`} action={<div className="att-actions"><button className="secondary" disabled={!sorted.length} onClick={exportExcel}><Download size={18}/> Exporter</button><button className="secondary" onClick={()=>{setImpOpen(true);setImp(null);setImpMsg("");}}><Upload size={18}/> Importer</button><SignupManager onChanged={load}/><button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Ajouter un membre</button></div>}/>
     <div className="toolbar"><div className="input-icon search"><Search size={18}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Rechercher…"/></div>
       <select aria-label="Trier les membres" value={`${sortKey}:${sortDir}`} onChange={e=>{const [k,d]=e.target.value.split(":");setSortKey(k as SortKey);setSortDir(d as "asc"|"desc");}}>
         <option value="last_name:asc">Trier : Nom (A → Z)</option>
         <option value="last_name:desc">Trier : Nom (Z → A)</option>
         <option value="first_name:asc">Trier : Prénom (A → Z)</option>
         <option value="first_name:desc">Trier : Prénom (Z → A)</option>
-        <option value="member_number:asc">Trier : N° de membre</option>
         <option value="created_at:desc">Trier : Plus récents d'abord</option>
       </select>
       <select aria-label="Filtrer par UFR" value={fSection} onChange={e=>setFSection(e.target.value)}><option value="">Toutes les UFR</option>{UFRS.map(x=><option key={x} value={x}>{x}</option>)}<option value="__none">Sans UFR</option></select>
@@ -341,7 +341,7 @@ export default function Members() {
       <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setImpOpen(false)}>Fermer</button><button type="button" className="primary" disabled={!imp||!(imp.rows.length+(includeReview?imp.review.length:0))} onClick={confirmImport}>Ajouter {imp?imp.rows.length+(includeReview?imp.review.length:0):0} membre(s)</button></div>
     </div></div>}
     {detail&&<div className="modal-backdrop" onClick={()=>setDetail(null)}><div className="modal" style={{width:"min(760px,100%)",maxHeight:"90vh",overflowY:"auto"}} onClick={e=>e.stopPropagation()}>
-      <div className="modal-head"><div style={{display:"flex",alignItems:"center",gap:12}}><Avatar first={detail.first_name} last={detail.last_name} size={48} photoUrl={detail.photo_url}/><div><h2 style={{margin:0}}>{detail.first_name} {detail.last_name}</h2><div style={{marginTop:6,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><span className="muted">N° {detail.member_number}</span><StatusBadge kind={detail.status==="active"?"member":"former"}/></div></div></div><button type="button" className="icon-btn" onClick={()=>setDetail(null)}>×</button></div>
+      <div className="modal-head"><div style={{display:"flex",alignItems:"center",gap:12}}><Avatar first={detail.first_name} last={detail.last_name} size={48} photoUrl={detail.photo_url}/><div><h2 style={{margin:0}}>{detail.first_name} {detail.last_name}</h2><div style={{marginTop:6,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}><StatusBadge kind={detail.status==="active"?"member":"former"}/></div></div></div><button type="button" className="icon-btn" onClick={()=>setDetail(null)}>×</button></div>
 
       {detail.status==="inactive"&&<div className="error-box" style={{marginBottom:14,background:"#fff8e6",borderColor:"#f5d78a",color:"#8a5a00"}}>Ancien membre : masqué, non compté dans les statistiques, les relances ni les listes de présence. Son historique est conservé.</div>}
       {editing?(<form onSubmit={saveEdit}>
@@ -408,7 +408,7 @@ export default function Members() {
       return <div className="modal-backdrop" onClick={()=>setCardOpen(false)}><div className="modal print-area" style={{width:"min(420px,100%)",textAlign:"center"}} onClick={e=>e.stopPropagation()}>
         <div className="modal-head no-print"><h2>Carte de membre</h2><button type="button" className="icon-btn" onClick={()=>setCardOpen(false)}>×</button></div>
         {!token?<div className="error-box">Carte indisponible : lancez d'abord member_cards.sql dans Supabase.</div>:<>
-          <MemberCardView firstName={detail.first_name} lastName={detail.last_name} memberNumber={detail.member_number} token={token} photoUrl={detail.photo_url}/>
+          <MemberCardView firstName={detail.first_name} lastName={detail.last_name} token={token} photoUrl={detail.photo_url}/>
           <p className="muted no-print" style={{fontSize:12,wordBreak:"break-all",margin:"12px 0"}}>{link}</p>
           <div className="no-print" style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}>
             {detail.phone&&<a className="primary" style={{textDecoration:"none"}} href={`${waLink(detail.phone)}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer"><MessageCircle size={16}/> Envoyer par WhatsApp</a>}

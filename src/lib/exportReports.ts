@@ -40,7 +40,7 @@ export type RActivity = {
   end_datetime: string | null; status: string; activity_type_id: string | null;
 };
 export type RAttendance = { activity_id: string; member_id: string; status: string; method: string; check_in_at: string | null };
-export type RGuest = { activity_id: string; first_name: string; last_name: string };
+export type RGuest = { activity_id: string; first_name: string; last_name: string; phone?: string | null };
 export type RType = { id: string; name: string };
 export type ExportData = {
   members: RMember[]; activities: RActivity[]; attendance: RAttendance[]; guests: RGuest[]; types: RType[]; guestsAvailable: boolean;
@@ -86,7 +86,12 @@ export async function loadExportData(): Promise<ExportData> {
   let guests: RGuest[] = [];
   let guestsAvailable = false;
   try {
-    guests = await fetchAll<RGuest>("activity_guests", "activity_id,first_name,last_name");
+    try {
+      guests = await fetchAll<RGuest>("activity_guests", "activity_id,first_name,last_name,phone");
+    } catch {
+      // colonne « phone » pas encore créée (guests_phone.sql non lancé) : on exporte sans téléphone
+      guests = await fetchAll<RGuest>("activity_guests", "activity_id,first_name,last_name");
+    }
     guestsAvailable = true;
   } catch { /* table des invités absente : on ignore */ }
   return { members, activities, attendance, guests, types, guestsAvailable };
@@ -341,10 +346,10 @@ function sheetGuests(d: ExportData, acts: ActInfo[]): RSheet | null {
   const byId = new Map(acts.map((a) => [a.a.id, a]));
   const rows = d.guests.filter((g) => byId.has(g.activity_id)).map((g) => {
     const a = byId.get(g.activity_id)!;
-    return [D(a.a.start_datetime), a.a.name, a.type, g.first_name, g.last_name] as Cell[];
+    return [D(a.a.start_datetime), a.a.name, a.type, g.first_name, g.last_name, g.phone ?? ""] as Cell[];
   }).sort((x, y) => String(x[0]).localeCompare(String(y[0])));
   if (!rows.length) return null;
-  return { name: "Invités", title: "Invités (personnes extérieures)", head: ["Date", "Activité", "Type", "Prénom", "Nom"], rows };
+  return { name: "Invités", title: "Invités (personnes extérieures)", head: ["Date", "Activité", "Type", "Prénom", "Nom", "Téléphone"], rows };
 }
 
 function sheetMonthly(acts: ActInfo[]): RSheet {

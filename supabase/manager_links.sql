@@ -15,6 +15,7 @@
 -- ============================================================
 
 -- 1) Tables et colonnes
+alter table public.activity_guests add column if not exists phone text;   -- téléphone des invités (facultatif)
 create table if not exists public.activity_manager_links (
   activity_id uuid primary key references public.activities(id) on delete cascade,
   token       text not null unique default encode(gen_random_bytes(24), 'hex'),
@@ -76,6 +77,7 @@ drop function if exists public.ml_scan(text, text);
 drop function if exists public.ml_add_guest(text, text, text);
 drop function if exists public.ml_remove_guest(text, uuid);
 drop function if exists public.ml_open_activity(text);
+drop function if exists public.ml_add_guest(text, text, text, text);   -- ancienne version sans téléphone
 
 -- 4) Outils internes
 create or replace function public.ml_window_state(p_status text, p_start timestamptz, p_end timestamptz)
@@ -336,14 +338,14 @@ begin
     return json_build_object('ok', false, 'message', v_msg);
   end if;
   return json_build_object('ok', true, 'guests', (
-    select coalesce(json_agg(json_build_object('id', g.id, 'first_name', g.first_name, 'last_name', g.last_name)
+    select coalesce(json_agg(json_build_object('id', g.id, 'first_name', g.first_name, 'last_name', g.last_name, 'phone', g.phone)
                              order by g.created_at), '[]'::json)
     from public.activity_guests g where g.activity_id = v_act
   ));
 end;
 $$;
 
-create or replace function public.ml_add_guest(p_token text, p_first_name text, p_last_name text, p_actor text)
+create or replace function public.ml_add_guest(p_token text, p_first_name text, p_last_name text, p_phone text, p_actor text)
 returns json
 language plpgsql security definer set search_path = public
 as $$
@@ -355,6 +357,7 @@ declare
   v_actor     text := public.ml_clean_actor(p_actor);
   v_first     text := btrim(coalesce(p_first_name, ''));
   v_last      text := btrim(coalesce(p_last_name, ''));
+  v_phone     text := nullif(btrim(coalesce(p_phone, '')), '');
 begin
   if length(v_actor) < 2 then
     return json_build_object('ok', false, 'message', 'Indique ton nom avant d''ajouter un invité.');
@@ -373,9 +376,12 @@ begin
   if v_first = '' or v_last = '' or length(v_first) > 80 or length(v_last) > 80 then
     return json_build_object('ok', false, 'message', 'Nom et prénom obligatoires (80 caractères maximum).');
   end if;
+  if v_phone is not null and v_phone !~ '^[0-9+ ().-]{6,30}$' then
+    return json_build_object('ok', false, 'message', 'Numéro de téléphone invalide (chiffres, espaces et + uniquement).');
+  end if;
 
-  insert into public.activity_guests (activity_id, first_name, last_name, created_by)
-  values (v_act, v_first, v_last, null);
+  insert into public.activity_guests (activity_id, first_name, last_name, phone, created_by)
+  values (v_act, v_first, v_last, v_phone, null);
 
   update public.activity_manager_links set last_used_at = now() where activity_id = v_act;
 
@@ -548,14 +554,14 @@ revoke all on function public.ml_sheet(text)                                  fr
 revoke all on function public.ml_mark(text, uuid, text, text)                 from public;
 revoke all on function public.ml_scan(text, text, text)                       from public;
 revoke all on function public.ml_guests(text)                                 from public;
-revoke all on function public.ml_add_guest(text, text, text, text)            from public;
+revoke all on function public.ml_add_guest(text, text, text, text, text)       from public;
 revoke all on function public.ml_remove_guest(text, uuid, text)               from public;
 revoke all on function public.ml_finish(text, text)                           from public;
 grant execute on function public.ml_sheet(text)                               to anon, authenticated;
 grant execute on function public.ml_mark(text, uuid, text, text)             to anon, authenticated;
 grant execute on function public.ml_scan(text, text, text)                   to anon, authenticated;
 grant execute on function public.ml_guests(text)                             to anon, authenticated;
-grant execute on function public.ml_add_guest(text, text, text, text)        to anon, authenticated;
+grant execute on function public.ml_add_guest(text, text, text, text, text)    to anon, authenticated;
 grant execute on function public.ml_remove_guest(text, uuid, text)           to anon, authenticated;
 grant execute on function public.ml_finish(text, text)                       to anon, authenticated;
 
@@ -567,4 +573,3 @@ grant execute on function public.get_manager_link(uuid)                       to
 grant execute on function public.regenerate_manager_link(uuid)                to authenticated;
 grant execute on function public.set_manager_link_revoked(uuid, boolean)      to authenticated;
 grant execute on function public.reopen_manager_link(uuid)                    to authenticated;
-
