@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link2, Share2, UserPlus } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { siteUrl } from "../lib/site";
@@ -8,7 +9,7 @@ type Req = {
   id: string; first_name: string; last_name: string; email: string; phone: string;
   locality: string; room_number: string | null; study_field: string | null; study_level: string | null;
   ufr: string | null; blood_group: string | null; gender: string | null; scholarship: string | null;
-  function_name: string | null; medical_notes: string | null; created_at: string;
+  function_name: string | null; medical_notes: string | null; duplicate_note: string | null; created_at: string;
 };
 
 const fmt = (v: string) => new Date(v).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
@@ -30,12 +31,29 @@ export default function SignupManager({ onChanged }: { onChanged: () => void }) 
     setPending(count || 0);
   }, []);
 
-  useEffect(() => { void refreshCount(); }, [refreshCount]);
+  // Le compteur se met à jour tout seul (toutes les 30 s et quand on revient sur la page)
+  useEffect(() => {
+    void refreshCount();
+    const timer = window.setInterval(() => void refreshCount(), 30000);
+    const onShow = () => { if (document.visibilityState === "visible") void refreshCount(); };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", onShow);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("focus", onShow);
+    };
+  }, [refreshCount]);
 
   return (
     <>
       <button type="button" className="secondary" onClick={() => setOpen(true)}>
-        <UserPlus size={18} /> Inscription par lien{pending > 0 ? ` (${pending})` : ""}
+        <UserPlus size={18} /> Inscription par lien
+        {pending > 0 && (
+          <span aria-label={`${pending} demande(s) en attente`} style={{ background: "#b42318", color: "#fff", borderRadius: 99, padding: "1px 8px", fontSize: 12, fontWeight: 800, marginLeft: 6 }}>
+            {pending}
+          </span>
+        )}
       </button>
       {open && (
         <Modal
@@ -57,6 +75,7 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
   const [msg, setMsg] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [notStaff, setNotStaff] = useState(false);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const loadLinks = useCallback(async () => {
@@ -78,7 +97,21 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
     onCountChange((data || []).length);
   }, [onCountChange]);
 
-  useEffect(() => { void loadLinks(); void loadReqs(); }, [loadLinks, loadReqs]);
+  useEffect(() => {
+    void loadLinks();
+    void loadReqs();
+    const timer = window.setInterval(() => { void loadLinks(); void loadReqs(); }, 20000); // actualisation automatique
+    return () => window.clearInterval(timer);
+  }, [loadLinks, loadReqs]);
+
+  // Seuls les comptes administrateur / responsable (actifs) peuvent voir les demandes
+  useEffect(() => {
+    supabase.auth.getUser().then(async ({ data: u }) => {
+      if (!u.user) return;
+      const { data } = await supabase.from("profiles").select("role,is_active").eq("id", u.user.id).maybeSingle();
+      setNotStaff(!(data && data.is_active && (data.role === "admin" || data.role === "responsable")));
+    });
+  }, []);
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -108,7 +141,8 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
 
   async function decide(r: Req, approve: boolean) {
     const nom = `${r.first_name} ${r.last_name}`;
-    if (!window.confirm(approve ? `Ajouter ${nom} aux membres ?` : `Refuser la demande de ${nom} ? Elle sera retirée de la liste.`)) return;
+    const warn = r.duplicate_note ? `⚠ ${r.duplicate_note}\n\n` : "";
+    if (!window.confirm(approve ? `${warn}Ajouter ${nom} aux membres ?` : `Refuser la demande de ${nom} ? Elle sera retirée de la liste.`)) return;
     setBusyId(r.id);
     setError("");
     const { data, error: err } = await supabase.rpc(approve ? "approve_member_request" : "reject_member_request", { p_id: r.id });
@@ -122,7 +156,7 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
 
   const detail = (name: string, value: string | null) => (value ? <div key={name}><span className="muted">{name} : </span>{value}</div> : null);
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" style={{ width: "min(680px,100%)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
@@ -131,6 +165,12 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
         </div>
 
         {error && <div className="error-box" role="alert" style={{ marginBottom: 12 }}>{error}</div>}
+        {notStaff && (
+          <div className="error-box" role="alert" style={{ marginBottom: 12 }}>
+            Ton compte n'est pas administrateur ni responsable (ou il est désactivé) : tu ne peux ni créer de liens ni voir les demandes,
+            même s'il y en a. Demande à un administrateur de corriger ton rôle dans la page Utilisateurs.
+          </div>
+        )}
 
         <h3 style={{ margin: "4px 0 6px" }}>1. Créer un lien pour une personne</h3>
         <p className="muted" style={{ margin: "0 0 10px", fontSize: 14 }}>
@@ -167,7 +207,10 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
 
         {msg && <p role="status" style={{ margin: "10px 0 0", fontSize: 13.5, fontWeight: 600 }}>{msg}</p>}
 
-        <h3 style={{ margin: "22px 0 6px" }}>2. Demandes à valider{reqs ? ` (${reqs.length})` : ""}</h3>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "22px 0 6px" }}>
+          <h3 style={{ margin: 0 }}>2. Demandes à valider{reqs ? ` (${reqs.length})` : ""}</h3>
+          <button type="button" className="secondary" onClick={() => { setMsg(""); void loadReqs(); void loadLinks(); }}>Actualiser</button>
+        </div>
         {reqs === null && <p role="status">Chargement…</p>}
         {reqs && reqs.length === 0 && !error && <p className="muted" style={{ margin: 0 }}>Aucune demande en attente.</p>}
         {reqs?.map((r) => (
@@ -175,6 +218,7 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 700 }}>{r.first_name} {r.last_name}</div>
+                {r.duplicate_note && <div style={{ color: "#b42318", fontSize: 12.5, fontWeight: 700 }}>⚠ {r.duplicate_note}</div>}
                 <div className="muted" style={{ fontSize: 12.5 }}>
                   {[r.phone, r.ufr, r.study_level].filter(Boolean).join(" · ")} — reçue le {fmt(r.created_at)}
                 </div>
@@ -198,6 +242,7 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
 
         <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Fermer</button></div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

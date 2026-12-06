@@ -11,8 +11,9 @@
 --  * le public n'a aucun accès direct aux tables : tout passe par 2 fonctions
 --    (signup_info, signup_submit) qui vérifient chaque champ ;
 --  * limite anti-abus : 60 demandes par heure et 500 en attente au maximum ;
---  * un doublon (téléphone ou e-mail déjà membre / déjà en attente) est ignoré
---    SANS le dire : on ne révèle jamais qui est déjà membre.
+--  * un doublon (téléphone ou e-mail déjà membre / déjà en attente) est SIGNALÉ au
+--    personnel par un ⚠ ; la personne voit toujours « demande envoyée » (on ne lui
+--    révèle jamais qui est déjà membre).
 -- Nécessite : schema.sql, member_fields.sql et member_fields_2.sql.
 -- ============================================================
 
@@ -70,12 +71,14 @@ create table if not exists public.member_requests (
   scholarship   text check (scholarship in ('Oui', 'Non')),
   function_name text check (char_length(function_name) <= 120),
   medical_notes text check (char_length(medical_notes) <= 300),
+  duplicate_note text check (char_length(duplicate_note) <= 200),   -- ⚠ doublon détecté (pour le personnel)
   status        text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
   created_at    timestamptz not null default now(),
   decided_at    timestamptz,
   decided_by    uuid,
   member_id     uuid
 );
+alter table public.member_requests add column if not exists duplicate_note text;   -- si la table existait déjà
 create index if not exists member_requests_status_idx on public.member_requests (status, created_at desc);
 
 alter table public.member_requests enable row level security;
@@ -135,6 +138,7 @@ declare
   v_fn_list text[] := '{}';
   v_item    text;
   v_digits  text;
+  v_dup     text;
   v_req     uuid;
 begin
   -- Le lien est verrouillé pendant l'envoi : impossible de l'utiliser deux fois en même temps
@@ -212,29 +216,29 @@ begin
     return json_build_object('ok', false, 'message', 'Choisis au moins un poste (ou « Membre simple »).');
   end if;
 
-  -- Doublon (déjà membre ou déjà en attente) : on consomme le lien et on répond
-  -- « ok » sans rien créer et sans rien révéler.
+  -- Doublon (téléphone ou e-mail déjà membre, ou déjà en attente) : la demande est
+  -- QUAND MÊME enregistrée, avec un avertissement pour le personnel. La personne,
+  -- elle, voit toujours « demande envoyée » : on ne lui révèle jamais qui est membre.
   v_digits := regexp_replace(v_phone, '\D', '', 'g');
-  if exists (
-       select 1 from public.members m
-       where lower(btrim(coalesce(m.email, ''))) = v_email
-          or (length(v_digits) >= 6 and regexp_replace(coalesce(m.phone, ''), '\D', '', 'g') = v_digits)
-     )
-     or exists (
-       select 1 from public.member_requests r
-       where r.status = 'pending'
-         and (lower(r.email) = v_email or regexp_replace(r.phone, '\D', '', 'g') = v_digits)
-     ) then
-    update public.member_signup_links set used_at = now() where id = l.id;
-    return json_build_object('ok', true);
+  select 'Déjà membre : ' || m.first_name || ' ' || m.last_name into v_dup
+    from public.members m
+   where lower(btrim(coalesce(m.email, ''))) = v_email
+      or (length(v_digits) >= 6 and regexp_replace(coalesce(m.phone, ''), '\D', '', 'g') = v_digits)
+   limit 1;
+  if v_dup is null then
+    select 'Demande déjà en attente : ' || r.first_name || ' ' || r.last_name into v_dup
+      from public.member_requests r
+     where r.status = 'pending'
+       and (lower(r.email) = v_email or regexp_replace(r.phone, '\D', '', 'g') = v_digits)
+     limit 1;
   end if;
 
   insert into public.member_requests
     (first_name, last_name, email, phone, locality, room_number, study_field, study_level,
-     ufr, blood_group, gender, scholarship, function_name, medical_notes)
+     ufr, blood_group, gender, scholarship, function_name, medical_notes, duplicate_note)
   values
     (v_first, v_last, v_email, v_phone, v_loc, v_room, v_field, v_level,
-     v_ufr, v_blood, v_gender, v_schol, array_to_string(v_fn_list, ', '), v_med)
+     v_ufr, v_blood, v_gender, v_schol, array_to_string(v_fn_list, ', '), v_med, v_dup)
   returning id into v_req;
 
   -- Le lien expire : il ne pourra plus jamais être utilisé

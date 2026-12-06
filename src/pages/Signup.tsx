@@ -185,7 +185,7 @@ export default function Signup() {
               {text("last_name", { max: 80 })}
               {text("email", { type: "email" })}
               {text("phone", { type: "tel", max: 30, hint: "Ex. 77 123 45 67" })}
-              {text("locality", { hint: "Ex. Pavillon A (ou « Hors campus »)" })}
+              {text("locality", { hint: "Ex. Village A ou DAROUL MOURCHID (ou « Hors campus »)" })}
               {text("room_number", { max: 20, hint: "Ex. 12 (ou « Aucune »)" })}
               {text("study_field")}
             </div>
