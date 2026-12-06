@@ -4,7 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import Footer from "../components/Footer";
-import { EMAIL_RE, GROUPES_SANGUINS, NIVEAUX, PHONE_RE, POSTES, SEXES, UFRS } from "../lib/memberOptions";
+import { EMAIL_RE, GROUPES_SANGUINS, LIBELLES_CHOIX, LOGEMENTS, NIVEAUX, PHONE_RE, POSTES, SEXES, UFRS } from "../lib/memberOptions";
 
 type Values = Record<string, string>;
 type LinkState = "loading" | "ok" | "used" | "invalid";
@@ -37,22 +37,23 @@ const chipStyle = (on: boolean): CSSProperties => ({
 
 // Liste de choix à cocher : une seule réponse (rond) ou plusieurs (carré).
 function Chips(props: {
-  id: string; options: string[]; selected: string[]; multi?: boolean; invalid: boolean; onPick: (o: string) => void;
+  id: string; options: string[]; selected: string[]; multi?: boolean; invalid: boolean; onPick: (o: string) => void; hint?: string;
 }) {
-  const { id, options, selected, multi, invalid, onPick } = props;
+  const { id, options, selected, multi, invalid, onPick, hint } = props;
   return (
     <div id={`field-${id}`} style={{ marginTop: 16, padding: 8, borderRadius: 12, border: `1px solid ${invalid ? "#b42318" : "transparent"}`, background: invalid ? "#fff5f4" : "transparent" }}>
       <div style={{ fontWeight: 600, marginBottom: 6 }}>
         {LABELS[id]} *
         {multi && <span className="muted" style={{ display: "inline", fontWeight: 400 }}> (une ou plusieurs réponses)</span>}
       </div>
+      {hint && <div className="muted" style={{ fontSize: 13, margin: "-2px 0 8px" }}>{hint}</div>}
       <div role={multi ? "group" : "radiogroup"} aria-label={LABELS[id]} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {options.map((o) => {
           const on = selected.includes(o);
           return (
             <label key={o} style={chipStyle(on)}>
               <input type={multi ? "checkbox" : "radio"} name={id} checked={on} style={{ width: "auto" }} onChange={() => onPick(o)} />
-              {o}
+              {LIBELLES_CHOIX[o] ?? o}
             </label>
           );
         })}
@@ -134,10 +135,11 @@ export default function Signup() {
     </label>
   );
 
-  const pick = (key: string, options: string[]) => (
+  const pick = (key: string, options: string[], hint?: string) => (
     <Chips
       key={key}
       id={key}
+      hint={hint}
       options={options}
       selected={v[key] ? [v[key]] : []}
       invalid={missing(key)}
@@ -185,14 +187,18 @@ export default function Signup() {
               {text("last_name", { max: 80 })}
               {text("email", { type: "email" })}
               {text("phone", { type: "tel", max: 30, hint: "Ex. 77 123 45 67" })}
-              {text("locality", { hint: "Ex. Village A ou DAROUL MOURCHID (ou « Hors campus »)" })}
+            </div>
+
+            {pick("locality", LOGEMENTS)}
+
+            <div className="form-grid">
               {text("room_number", { max: 20, hint: "Ex. 12 (ou « Aucune »)" })}
               {text("study_field")}
             </div>
 
             {pick("study_level", NIVEAUX)}
             {pick("ufr", UFRS)}
-            {pick("blood_group", GROUPES_SANGUINS)}
+            {pick("blood_group", GROUPES_SANGUINS, "Tu ne connais pas ton groupe sanguin ? Choisis « Je ne sais pas ».")}
             {pick("gender", SEXES)}
             {pick("scholarship", ["Oui", "Non"])}
             <Chips id="function_name" options={POSTES} selected={postes} multi invalid={missing("function_name")} onPick={togglePoste} />

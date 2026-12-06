@@ -174,8 +174,8 @@ begin
   if v_phone !~ '^[0-9+ ().-]{6,30}$' then
     return json_build_object('ok', false, 'message', 'Numéro de téléphone invalide (chiffres, espaces et + uniquement).');
   end if;
-  if length(v_loc) > 120 then
-    return json_build_object('ok', false, 'message', 'Logement au campus trop long.');
+  if v_loc <> all (array['HORS CAMPUS', 'DAROUL MOURCHID', 'Village A', 'Village B', 'Village C', 'Village D', 'Village E', 'Village F', 'Village G', 'Village H', 'Village I', 'Village J', 'Village K', 'Village L', 'Village M', 'Village N', 'Village O', 'Village P', 'Village Q']) then
+    return json_build_object('ok', false, 'message', 'Logement au campus invalide : choisis dans la liste.');
   end if;
   if length(v_room) > 20 then
     return json_build_object('ok', false, 'message', 'Numéro de chambre trop long.');
@@ -189,7 +189,7 @@ begin
   if v_ufr <> all (array['SAT','SJP','SEFS','SEG','S2ATA','CRAC','IPSL','2S','Formation','LSH','Autre']) then
     return json_build_object('ok', false, 'message', 'UFR invalide.');
   end if;
-  if v_blood <> all (array['A+','A-','B+','B-','AB+','AB-','O+','O-']) then
+  if v_blood <> all (array['A+','A-','B+','B-','AB+','AB-','O+','O-','Inconnu']) then
     return json_build_object('ok', false, 'message', 'Groupe sanguin invalide.');
   end if;
   if v_gender <> all (array['Masculin','Féminin']) then

@@ -9,6 +9,7 @@ import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
 import SignupManager from "../components/SignupManager";
 import type { Member } from "../types";
+import { LOGEMENTS } from "../lib/memberOptions";
 import { fmtDate, GOUDI, loadStats, type StatsData } from "../lib/stats";
 import { siteUrl } from "../lib/site";
 
@@ -33,11 +34,11 @@ export default function Members() {
     {key:"last_name",label:"Nom",required:true},
     {key:"email",label:"Email",required:true,type:"email"},
     {key:"phone",label:"Téléphone",required:true,type:"tel"},
-    {key:"locality",label:"Logement au campus",required:true},
+    {key:"locality",label:"Logement au campus",required:true,options:LOGEMENTS},
     {key:"room_number",label:"Numéro de chambre"},
     {key:"study_field",label:"Filière"},
     {key:"study_level",label:"Niveau d’étude",options:["Licence 1","Licence 2","Licence 3","Master 1","Master 2","Doctorat 1","Doctorat 2","Doctorat 3","Docteur","Autre"]},    {key:"ufr",label:"UFR",options:UFRS},
-    {key:"blood_group",label:"Groupe sanguin",options:["A+","A-","B+","B-","AB+","AB-","O+","O-"]},
+    {key:"blood_group",label:"Groupe sanguin",options:["A+","A-","B+","B-","AB+","AB-","O+","O-","Inconnu"]},
     {key:"gender",label:"Sexe",options:SEXES},
     {key:"scholarship",label:"Boursier",options:["Oui","Non"]},
     {key:"function_name",label:"Poste(s) occupé(s) dans la section de base",options:POSTES,multi:true},
@@ -82,7 +83,7 @@ export default function Members() {
     </div>
     :<label key={f.key}>{f.label}{f.required?" *":""}
       {f.options
-        ?<select required={f.required} value={values[f.key]??""} onChange={e=>set({...values,[f.key]:e.target.value})}><option value="">—</option>{f.options.map(o=><option key={o} value={o}>{o}</option>)}</select>
+        ?<select required={f.required} value={values[f.key]??""} onChange={e=>set({...values,[f.key]:e.target.value})}><option value="">—</option>{((values[f.key]??"")&&!f.options.includes(values[f.key]??"")?[values[f.key]??"",...f.options]:f.options).map(o=><option key={o} value={o}>{o}{f.options!.includes(o)?"":" (ancienne valeur)"}</option>)}</select>
         :<input required={f.required} type={f.type||"text"} {...(f.type==="number"?{min:1990,max:2100}:{})} value={values[f.key]??""} onChange={e=>set({...values,[f.key]:e.target.value})}/>}
     </label>;
   const toPayload=(v:Record<string,string>)=>{
@@ -213,6 +214,7 @@ export default function Members() {
   const norm=(v:unknown)=>String(v??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z]/g,"");
   const FIELDS:Record<string,string[]>={first_name:["prenom","firstname","prenoms"],last_name:["nom","lastname","nomdefamille"],email:["email","mail","courriel"],phone:["telephone","tel","phone","numero","portable"],gender:["sexe","genre","gender"],birth_date:["datenaissance","naissance","birthdate","datedenaissance"],locality:["logementaucampus","logement","adresseaucampus","adresse","localite","ville","quartier"],room_number:["numerodechambre","numerochambre","chambre","nchambre"],study_field:["filiere"],study_level:["niveaudetude","niveau","etude"],ufr:["ufr","sectiondebase","section"],blood_group:["groupesanguin","groupe","sang"],scholarship:["boursier","boursiere","bourse"],function_name:["poste","posteoccupe","posteoccupedanslasectiondebase","postedanslasectiondebase","fonction"],medical_notes:["maladiechroniqueouallergies","maladieschroniquesouallergies","maladiechronique","allergies","allergie","maladie"]};
   // Normalisation des valeurs importées (renvoie undefined si la valeur est remplie mais non reconnue)
+  const normLoc=(v:unknown):string|null=>{const x=String(v??"").trim();if(!x)return null;const k=norm(x);return LOGEMENTS.find(o=>norm(o)===k)??x;};
   const normSexe=(v:unknown):string|null|undefined=>{const x=norm(v);if(!x)return null;if(x==="m"||x==="h"||x.startsWith("masc")||x.startsWith("homme")||x==="garcon")return "Masculin";if(x==="f"||x.startsWith("fem")||x==="femme"||x==="fille")return "Féminin";return undefined;};
   const normOuiNon=(v:unknown):string|null|undefined=>{const x=norm(v);if(!x)return null;if(["oui","o","yes","y","vrai","true","x"].includes(x))return "Oui";if(["non","n","no","faux","false"].includes(x))return "Non";return undefined;};
   // Un membre peut avoir plusieurs postes : « CA, CL », « CA et CL », « CA / CL »… Renvoie [valeur, partiellementNonReconnu]
@@ -244,7 +246,7 @@ export default function Members() {
         if(!first||!last||!t("phone")){bad++;return;}
         const sx=normSexe(g("gender")),bs=normOuiNon(g("scholarship")),[po,poBad]=normPoste(g("function_name"));
         if(sx===undefined||bs===undefined||poBad)unk++;
-        const row:Imp={first_name:first,last_name:last,email:t("email"),phone:t("phone"),gender:sx??null,birth_date:toDate(g("birth_date")),locality:t("locality"),room_number:t("room_number"),study_field:t("study_field"),study_level:t("study_level"),ufr:(()=>{const nm=norm(g("ufr"));return nm?(UFRS.find(x=>norm(x)===nm)||null):null;})(),blood_group:t("blood_group"),scholarship:bs??null,function_name:po,medical_notes:t("medical_notes")};
+        const row:Imp={first_name:first,last_name:last,email:t("email"),phone:t("phone"),gender:sx??null,birth_date:toDate(g("birth_date")),locality:normLoc(t("locality")),room_number:t("room_number"),study_field:t("study_field"),study_level:t("study_level"),ufr:(()=>{const nm=norm(g("ufr"));return nm?(UFRS.find(x=>norm(x)===nm)||null):null;})(),blood_group:t("blood_group"),scholarship:bs??null,function_name:po,medical_notes:t("medical_notes")};
         const id=`${norm(first)}|${norm(last)}`;
         const mine=phoneKey(row.phone);
         const known=byName.get(id);
