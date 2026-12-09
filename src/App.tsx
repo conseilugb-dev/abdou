@@ -10,6 +10,7 @@ import MemberCard from "./pages/MemberCard";
 import Scan from "./pages/Scan";
 import ManagerLink from "./pages/ManagerLink";
 import Signup from "./pages/Signup";
+import MemberSelfUpdate from "./pages/MemberSelfUpdate";
 
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
@@ -151,6 +152,7 @@ export default function App() {
       <Route path="/card/:token" element={<MemberCard />} />
       <Route path="/m/:token" element={<ManagerLink />} />
       <Route path="/inscription/:token" element={<Signup />} />
+      <Route path="/ma-fiche/:token" element={<MemberSelfUpdate />} />
 
       <Route
         path="/login"

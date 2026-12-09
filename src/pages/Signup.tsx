@@ -1,10 +1,11 @@
-import { CSSProperties, FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import Footer from "../components/Footer";
-import { EMAIL_RE, GROUPES_SANGUINS, LIBELLES_CHOIX, LOGEMENTS, NIVEAUX, PHONE_RE, POSTES, SEXES, UFRS } from "../lib/memberOptions";
+import ChoiceChips from "../components/ChoiceChips";
+import { EMAIL_RE, GROUPES_SANGUINS, LOGEMENTS, NIVEAUX, PHONE_RE, POSTES, SEXES, UFRS } from "../lib/memberOptions";
 
 type Values = Record<string, string>;
 type LinkState = "loading" | "ok" | "used" | "invalid";
@@ -28,39 +29,6 @@ const LABELS: Record<string, string> = {
 };
 const KEYS = Object.keys(LABELS);
 const EMPTY: Values = Object.fromEntries(KEYS.map((k) => [k, ""]));
-
-const chipStyle = (on: boolean): CSSProperties => ({
-  display: "flex", alignItems: "center", gap: 6, margin: 0, padding: "7px 13px",
-  border: "1px solid var(--line)", borderRadius: 99, cursor: "pointer",
-  background: on ? "var(--brand-tint)" : "transparent", fontWeight: on ? 700 : 500,
-});
-
-// Liste de choix à cocher : une seule réponse (rond) ou plusieurs (carré).
-function Chips(props: {
-  id: string; options: string[]; selected: string[]; multi?: boolean; invalid: boolean; onPick: (o: string) => void; hint?: string;
-}) {
-  const { id, options, selected, multi, invalid, onPick, hint } = props;
-  return (
-    <div id={`field-${id}`} style={{ marginTop: 16, padding: 8, borderRadius: 12, border: `1px solid ${invalid ? "#b42318" : "transparent"}`, background: invalid ? "#fff5f4" : "transparent" }}>
-      <div style={{ fontWeight: 600, marginBottom: 6 }}>
-        {LABELS[id]} *
-        {multi && <span className="muted" style={{ display: "inline", fontWeight: 400 }}> (une ou plusieurs réponses)</span>}
-      </div>
-      {hint && <div className="muted" style={{ fontSize: 13, margin: "-2px 0 8px" }}>{hint}</div>}
-      <div role={multi ? "group" : "radiogroup"} aria-label={LABELS[id]} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        {options.map((o) => {
-          const on = selected.includes(o);
-          return (
-            <label key={o} style={chipStyle(on)}>
-              <input type={multi ? "checkbox" : "radio"} name={id} checked={on} style={{ width: "auto" }} onChange={() => onPick(o)} />
-              {LIBELLES_CHOIX[o] ?? o}
-            </label>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 // Page publique : chaque nouveau membre reçoit SON lien, à usage unique.
 // Sa demande arrive en attente : un responsable la valide avant qu'il soit ajouté.
@@ -136,9 +104,10 @@ export default function Signup() {
   );
 
   const pick = (key: string, options: string[], hint?: string) => (
-    <Chips
+    <ChoiceChips
       key={key}
       id={key}
+      title={LABELS[key]}
       hint={hint}
       options={options}
       selected={v[key] ? [v[key]] : []}
@@ -201,7 +170,7 @@ export default function Signup() {
             {pick("blood_group", GROUPES_SANGUINS, "Tu ne connais pas ton groupe sanguin ? Choisis « Je ne sais pas ».")}
             {pick("gender", SEXES)}
             {pick("scholarship", ["Oui", "Non"])}
-            <Chips id="function_name" options={POSTES} selected={postes} multi invalid={missing("function_name")} onPick={togglePoste} />
+            <ChoiceChips id="function_name" title={LABELS.function_name} options={POSTES} selected={postes} multi invalid={missing("function_name")} onPick={togglePoste} />
 
             <label id="field-medical_notes">
               {LABELS.medical_notes} *

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link2, Share2, UserPlus } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { siteUrl } from "../lib/site";
+import UpdateLinksPanel from "./UpdateLinksPanel";
 
 type Lnk = { id: string; token: string; label: string | null; created_at: string };
 type Req = {
@@ -48,7 +49,7 @@ export default function SignupManager({ onChanged }: { onChanged: () => void }) 
   return (
     <>
       <button type="button" className="secondary" onClick={() => setOpen(true)}>
-        <UserPlus size={18} /> Inscription par lien
+        <UserPlus size={18} /> Liens à partager
         {pending > 0 && (
           <span aria-label={`${pending} demande(s) en attente`} style={{ background: "#b42318", color: "#fff", borderRadius: 99, padding: "1px 8px", fontSize: 12, fontWeight: 800, marginLeft: 6 }}>
             {pending}
@@ -76,6 +77,7 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
   const [openId, setOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notStaff, setNotStaff] = useState(false);
+  const [tab, setTab] = useState<"signup" | "update">("signup");
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const loadLinks = useCallback(async () => {
@@ -160,10 +162,21 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" style={{ width: "min(680px,100%)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h2>Inscription par lien</h2>
+          <h2>Liens à partager</h2>
           <button type="button" className="icon-btn" aria-label="Fermer" onClick={onClose}>×</button>
         </div>
 
+        <div role="tablist" style={{ display: "flex", gap: 8, margin: "0 0 14px", flexWrap: "wrap" }}>
+          <button type="button" role="tab" aria-selected={tab === "signup"} className={tab === "signup" ? "primary" : "secondary"} onClick={() => setTab("signup")}>
+            Nouveaux membres{reqs && reqs.length > 0 ? ` (${reqs.length})` : ""}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "update"} className={tab === "update" ? "primary" : "secondary"} onClick={() => setTab("update")}>
+            Mise à jour des fiches
+          </button>
+        </div>
+
+        {tab === "update" ? <UpdateLinksPanel /> : (
+        <>
         {error && <div className="error-box" role="alert" style={{ marginBottom: 12 }}>{error}</div>}
         {notStaff && (
           <div className="error-box" role="alert" style={{ marginBottom: 12 }}>
@@ -239,6 +252,9 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
             )}
           </div>
         ))}
+
+        </>
+        )}
 
         <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Fermer</button></div>
       </div>

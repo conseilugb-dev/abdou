@@ -96,6 +96,17 @@ create policy member_requests_staff_delete on public.member_requests
   for delete to authenticated using (public.is_staff());
 -- Pas de politique d'insertion : seule signup_submit() peut créer une demande.
 
+-- Clé de comparaison d'un numéro : les 9 derniers chiffres (« +221 77 123 45 67 », « 00221771234567 »
+-- et « 77 123 45 67 » sont le même numéro).
+create or replace function public.phone_key(p text)
+returns text
+language sql immutable set search_path = public
+as $$
+  select case when length(d) >= 9 then right(d, 9) else d end
+  from (select regexp_replace(coalesce(p, ''), '\D', '', 'g') as d) x;
+$$;
+revoke all on function public.phone_key(text) from public, anon, authenticated;
+
 -- 3) Côté public (sans connexion)
 -- state : ok (utilisable) | used (déjà utilisé : expiré) | invalid (inconnu ou désactivé)
 create or replace function public.signup_info(p_token text)
@@ -219,17 +230,17 @@ begin
   -- Doublon (téléphone ou e-mail déjà membre, ou déjà en attente) : la demande est
   -- QUAND MÊME enregistrée, avec un avertissement pour le personnel. La personne,
   -- elle, voit toujours « demande envoyée » : on ne lui révèle jamais qui est membre.
-  v_digits := regexp_replace(v_phone, '\D', '', 'g');
+  v_digits := public.phone_key(v_phone);
   select 'Déjà membre : ' || m.first_name || ' ' || m.last_name into v_dup
     from public.members m
    where lower(btrim(coalesce(m.email, ''))) = v_email
-      or (length(v_digits) >= 6 and regexp_replace(coalesce(m.phone, ''), '\D', '', 'g') = v_digits)
+      or (length(v_digits) >= 6 and public.phone_key(m.phone) = v_digits)
    limit 1;
   if v_dup is null then
     select 'Demande déjà en attente : ' || r.first_name || ' ' || r.last_name into v_dup
       from public.member_requests r
      where r.status = 'pending'
-       and (lower(r.email) = v_email or regexp_replace(r.phone, '\D', '', 'g') = v_digits)
+       and (lower(r.email) = v_email or public.phone_key(r.phone) = v_digits)
      limit 1;
   end if;
 
