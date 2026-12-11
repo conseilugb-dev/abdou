@@ -23,10 +23,10 @@ import Settings from "./pages/Settings";
 import Users from "./pages/Users";
 import Exports from "./pages/Exports";
 
-// Verrouillage automatique : si la page reste cachée plus de 30 secondes
+// Verrouillage automatique : si la page reste cachée plus de 2 minutes
 // (changement d'onglet, autre application, écran verrouillé, page fermée),
 // l'utilisateur doit se reconnecter. Pour 5 minutes : 5 * 60_000.
-const LOCK_AFTER_MS = 30_000;
+const LOCK_AFTER_MS = 2 * 60_000;
 const LAST_HIDDEN_KEY = "mj_last_hidden_at";
 
 function Protected({ session, children }: { session: Session | null; children: ReactElement }) {
@@ -109,7 +109,7 @@ export default function App() {
       return last > 0 && Date.now() - last > LOCK_AFTER_MS;
     };
 
-    // Page rouverte après plus de 30 s : on redemande le mot de passe
+    // Page rouverte après plus de 2 minutes : on redemande le mot de passe
     if (isExpired()) {
       lock();
       return;

@@ -10,6 +10,8 @@ import { siteUrl } from "../lib/site";
 import PageHeader from "../components/PageHeader";
 import ActivityGuests from "../components/ActivityGuests";
 import ManagerLinkShare from "../components/ManagerLinkShare";
+import AttendanceTrace, { TraceChip } from "../components/AttendanceTrace";
+import { loadTrace, type TraceRow } from "../lib/attendanceTrace";
 import type { Activity } from "../types";
 
 type MemberName = { id: string; first_name: string; last_name: string };
@@ -86,6 +88,9 @@ export default function Attendance() {
   const [showGuests, setShowGuests] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [showShare, setShowShare] = useState(false);
+  const [trace, setTrace] = useState<TraceRow[]>([]);
+  const traceBy = useMemo(() => new Map(trace.map((t) => [t.member_id, t])), [trace]);
+  const refreshTrace = (id: string) => { void loadTrace(id).then((r) => { if (r) setTrace(r); }); };
   const [now, setNow] = useState(() => Date.now());
   const [fresh, setFresh] = useState<Set<string>>(new Set()); // membres qu'on vient de marquer (animation)
   const [celebrate, setCelebrate] = useState(false);
@@ -135,6 +140,7 @@ export default function Attendance() {
   useEffect(() => {
     setMarks({});
     setScanTimes({});
+    setTrace([]);
     if (!selected) return;
     let cancelled = false;
     supabase.from("attendance").select("member_id,status,check_in_at").eq("activity_id", selected)
@@ -149,6 +155,7 @@ export default function Attendance() {
         });
         setMarks(x);
         setScanTimes(t);
+        refreshTrace(selected);
       });
     return () => { cancelled = true; };
   }, [selected]);
@@ -183,6 +190,7 @@ export default function Attendance() {
       setInfo("Erreur : " + error.message);
     } else {
       setInfo("✓ Enregistré");
+      if (selected) refreshTrace(selected);
       setTimeout(() => setInfo(""), 1500);
       // Tout le monde est marqué : petit message de félicitations
       const after = { ...before };
@@ -353,6 +361,8 @@ export default function Attendance() {
             <small>{present} / {members.length} présents{members.length ? ` (${Math.round((present / members.length) * 100)} %)` : ""}</small>
           </div>
 
+          <AttendanceTrace rows={trace} />
+
           <div className="input-icon search" style={{ marginBottom: 14 }}>
             <Search size={18} />
             <input placeholder="Rechercher un membre…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -372,6 +382,7 @@ export default function Attendance() {
                         {new Date(scanTimes[m.id]).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                       </small>
                     )}
+                    {v && <TraceChip row={traceBy.get(m.id)} />}
                   </span>
                   <div className="att-btns">
                     <button type="button" className={`att-btn p ${v === "Présent" ? "on" : ""}`}
