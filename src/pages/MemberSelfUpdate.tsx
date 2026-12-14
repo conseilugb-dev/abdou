@@ -40,12 +40,11 @@ const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 const asText = (v: unknown) => (v == null ? "" : String(v));
 const val = (o: Fiche, k: string) => (o[k] ?? "").trim(); // valeur nettoyée, jamais « undefined »
 
-// Page publique : un membre retrouve sa fiche (e-mail + téléphone) et met à jour les informations autorisées.
+// Page publique : un membre retrouve sa fiche (numéro de téléphone) et met à jour les informations autorisées.
 export default function MemberSelfUpdate() {
   const { token = "" } = useParams();
   const [linkState, setLinkState] = useState<LinkState>("loading");
   const [step, setStep] = useState<Step>("identify");
-  const [idEmail, setIdEmail] = useState("");
   const [idPhone, setIdPhone] = useState("");
   const [creds, setCreds] = useState({ email: "", phone: "" }); // identité vérifiée, renvoyée à l'enregistrement
   const [original, setOriginal] = useState<Fiche>({});
@@ -71,11 +70,10 @@ export default function MemberSelfUpdate() {
     e.preventDefault();
     if (busy) return;
     setError("");
-    if (!EMAIL_RE.test(idEmail.trim())) return setError("Adresse e-mail invalide.");
     if (!PHONE_RE.test(idPhone.trim())) return setError("Numéro de téléphone invalide.");
     setBusy(true);
     try {
-      const { data, error: err } = await supabase.rpc("selfupdate_get", { p_token: token, p_email: idEmail.trim(), p_phone: idPhone.trim() });
+      const { data, error: err } = await supabase.rpc("selfupdate_get", { p_token: token, p_email: "", p_phone: idPhone.trim() });
       const r = data as { ok: boolean; message?: string; code?: string; member?: Record<string, unknown> } | null;
       if (err || !r?.ok || !r.member) {
         if (r?.code === "invalid" || r?.code === "expired") setLinkState(r.code as LinkState);
@@ -84,7 +82,7 @@ export default function MemberSelfUpdate() {
       }
       const m = r.member;
       const fiche: Fiche = Object.fromEntries(KEYS.map((k) => [k, asText(m[k])]));
-      setCreds({ email: idEmail.trim(), phone: idPhone.trim() });
+      setCreds({ email: "", phone: idPhone.trim() });
       setOriginal(fiche);
       // Valeur déjà dans la liste (à la casse près) : cochée d'office. Sinon : à choisir par le membre.
       const initial: Fiche = { ...fiche };
@@ -217,13 +215,8 @@ export default function MemberSelfUpdate() {
         {linkState === "ok" && step === "identify" && (
           <form onSubmit={identify}>
             <p className="muted" style={{ margin: "0 0 4px", textAlign: "left" }}>
-              Pour retrouver ta fiche, saisis l'<b>adresse e-mail</b> et le <b>numéro de téléphone</b> enregistrés au Conseil.
-              Les deux doivent correspondre à ta fiche.
+              Pour retrouver ta fiche, saisis le <b>numéro de téléphone</b> enregistré au Conseil.
             </p>
-            <label>
-              Adresse e-mail *
-              <input type="email" required autoComplete="off" value={idEmail} maxLength={120} onChange={(e) => setIdEmail(e.target.value)} />
-            </label>
             <label>
               Numéro de téléphone *
               <input type="tel" required inputMode="tel" autoComplete="off" value={idPhone} maxLength={30} placeholder="Ex. 77 123 45 67" onChange={(e) => setIdPhone(e.target.value)} />

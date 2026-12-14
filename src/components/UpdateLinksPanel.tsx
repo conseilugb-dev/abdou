@@ -9,7 +9,7 @@ const fmt = (v: string) => new Date(v).toLocaleString("fr-FR", { dateStyle: "med
 const fmtDay = (v: string) => new Date(v).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const urlOf = (token: string) => `${siteUrl()}/ma-fiche/${token}`;
 const textOf = (l: Lnk) =>
-  `Salam, mets à jour ta fiche de membre (tu auras besoin de ton e-mail et de ton numéro de téléphone enregistrés au Conseil) : ${urlOf(l.token)}`;
+  `Salam, mets à jour ta fiche de membre (tu auras besoin du numéro de téléphone enregistré au Conseil) : ${urlOf(l.token)}`;
 const hint = (message: string) =>
   /does not exist|schema cache|could not find|relation/i.test(message)
     ? "Fonction pas encore installée : lancez supabase/member_self_update.sql dans Supabase (SQL Editor)."
@@ -72,7 +72,7 @@ export default function UpdateLinksPanel() {
 
       <h3 style={{ margin: "4px 0 6px" }}>Créer un lien de mise à jour</h3>
       <p className="muted" style={{ margin: "0 0 8px", fontSize: 14 }}>
-        Chaque membre ouvre le lien, saisit <b>son e-mail et son téléphone</b> (les deux doivent correspondre à sa fiche), retrouve sa fiche,
+        Chaque membre ouvre le lien, saisit <b>son numéro de téléphone</b> (il doit correspondre à sa fiche), retrouve sa fiche,
         modifie ce qui est autorisé puis confirme. Ce lien peut être envoyé à plusieurs membres.
       </p>
       <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>
