@@ -5,9 +5,10 @@ import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import Footer from "../components/Footer";
 import ChoiceChips from "../components/ChoiceChips";
+import FiliereField from "../components/FiliereField";
 import { EMAIL_RE, GROUPES_SANGUINS, LOGEMENTS, NIVEAUX, PHONE_RE, UFRS } from "../lib/memberOptions";
 
-type Step = "identify" | "edit" | "review" | "done";
+type Step = "identify" | "edit" | "review" | "done" | "leave" | "left";
 type LinkState = "loading" | "ok" | "invalid" | "expired";
 type Fiche = Record<string, string>;
 
@@ -54,6 +55,7 @@ export default function MemberSelfUpdate() {
   const [tried, setTried] = useState(false);
   const [error, setError] = useState("");
   const [changedCount, setChangedCount] = useState(0);
+  const [leaveReason, setLeaveReason] = useState("");
 
   useEffect(() => {
     supabase.rpc("selfupdate_info", { p_token: token }).then(({ data, error: err }) => {
@@ -133,6 +135,26 @@ export default function MemberSelfUpdate() {
       }
       setChangedCount(r.changed ?? 0);
       setStep("done");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Le membre déclare qu'il a quitté le Conseil : sa fiche passe en « ancien membre » (rien n'est supprimé).
+  async function leave() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: err } = await supabase.rpc("selfupdate_leave", { p_token: token, p_email: creds.email, p_phone: creds.phone, p_reason: leaveReason.trim() });
+      const r = data as { ok: boolean; message?: string; code?: string } | null;
+      if (err || !r?.ok) {
+        setError(r?.message || "Enregistrement impossible : " + (err?.message || "erreur inconnue"));
+        if (r?.code && ["nomatch", "locked", "expired", "bad", "ambiguous", "invalid"].includes(r.code)) setStep("identify");
+        return;
+      }
+      setStep("left");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setBusy(false);
@@ -233,10 +255,18 @@ export default function MemberSelfUpdate() {
             {pick("locality", LOGEMENTS)}
             <div className="form-grid">
               {text("room_number", { max: 20, hint: "Ex. 12 (ou « Aucune »)" })}
-              {text("study_field")}
             </div>
             {pick("study_level", NIVEAUX)}
-            {pick("ufr", UFRS)}
+            <ChoiceChips
+              id="ufr"
+              title={EDITABLE.ufr}
+              note={original.ufr && !UFRS.includes(original.ufr) && !v.ufr ? `Ancienne valeur : « ${original.ufr} ». Choisis dans la liste.` : undefined}
+              options={UFRS}
+              selected={v.ufr ? [v.ufr] : []}
+              invalid={tried && !(v.ufr ?? "").trim()}
+              onPick={(o) => setV((prev) => ({ ...prev, ufr: o, study_field: o === prev.ufr ? prev.study_field ?? "" : "" }))}
+            />
+            <FiliereField ufr={v.ufr ?? ""} value={v.study_field ?? ""} onChange={(x) => set("study_field", x)} invalid={tried && !(v.study_field ?? "").trim()} />
             {pick("blood_group", GROUPES_SANGUINS, "Tu ne connais pas ton groupe sanguin ? Choisis « Je ne sais pas ».")}
             {pick("scholarship", ["Oui", "Non"])}
             <label id="field-medical_notes">
@@ -253,6 +283,9 @@ export default function MemberSelfUpdate() {
             </label>
             {error && <div className="error-box" role="alert">{error}</div>}
             <button className="primary full">Vérifier mes modifications</button>
+            <button type="button" className="secondary full" style={{ marginTop: 8 }} onClick={() => { setError(""); setStep("leave"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+              Je ne suis plus membre (j'ai quitté le Conseil)
+            </button>
           </form>
         )}
 
@@ -285,6 +318,32 @@ export default function MemberSelfUpdate() {
               {changes.length > 0 && <button className="primary full" disabled={busy} onClick={() => void confirm()}>{busy ? "Enregistrement…" : "Confirmer et enregistrer"}</button>}
               <button type="button" className="secondary full" disabled={busy} onClick={() => { setError(""); setStep("edit"); }}>Retour</button>
             </div>
+          </div>
+        )}
+
+        {linkState === "ok" && step === "leave" && (
+          <div style={{ textAlign: "left" }}>
+            <p style={{ fontWeight: 700, margin: "10px 0 6px" }}>Tu as quitté le Conseil ?</p>
+            <p className="muted" style={{ margin: "0 0 10px" }}>
+              Ta fiche sera marquée <b>« ancien membre »</b> (inactive). Tu ne seras plus dans les listes d'appel. Rien n'est supprimé : un responsable pourra te réactiver si c'était une erreur.
+            </p>
+            <label>
+              Motif (facultatif)
+              <input value={leaveReason} maxLength={150} placeholder="Ex. diplômé, déménagé…" autoComplete="off" onChange={(e) => setLeaveReason(e.target.value)} />
+            </label>
+            {error && <div className="error-box" role="alert" style={{ marginTop: 12 }}>{error}</div>}
+            <div style={{ display: "grid", gap: 8, marginTop: 14 }}>
+              <button type="button" className="primary full" style={{ background: "#b42318" }} disabled={busy} onClick={() => void leave()}>{busy ? "Enregistrement…" : "Oui, je ne suis plus membre"}</button>
+              <button type="button" className="secondary full" disabled={busy} onClick={() => { setError(""); setStep("edit"); }}>Non, retour</button>
+            </div>
+          </div>
+        )}
+
+        {linkState === "ok" && step === "left" && (
+          <div style={{ textAlign: "center", marginTop: 18 }} role="status">
+            <CheckCircle2 size={56} color="#18794e" />
+            <p style={{ margin: "10px 0 0", fontWeight: 700, color: "#18794e", fontSize: 18 }}>C'est noté : ta fiche est maintenant inactive.</p>
+            <p className="muted" style={{ marginTop: 8 }}>Merci pour ton engagement. Tu peux fermer cette page.</p>
           </div>
         )}
 

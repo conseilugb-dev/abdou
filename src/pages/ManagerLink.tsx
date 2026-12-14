@@ -9,7 +9,7 @@ import EmptyState from "../components/EmptyState";
 import { descriptionForDisplay } from "../lib/site";
 
 type Status = "Présent" | "Absent";
-type Row = { id: string; first_name: string; last_name: string; ufr: string | null; status: Status | null };
+type Row = { id: string; first_name: string; last_name: string; ufr: string | null; study_field?: string | null; status: Status | null };
 type Sheet = {
   found: boolean;
   name?: string;
@@ -81,7 +81,7 @@ function feedback(success: boolean) {
 
 /* ---------------------------------------------------------------- Scanner */
 
-type ScanData = { ok: boolean; already?: boolean; member_id?: string; name?: string; ufr?: string | null; message: string };
+type ScanData = { ok: boolean; already?: boolean; member_id?: string; name?: string; ufr?: string | null; study_field?: string | null; message: string };
 type ScanOutcome = { queued: true } | { queued: false; data: ScanData };
 type ScanResult = { kind: "ok" | "already" | "error" | "queued"; name?: string; ufr?: string | null; message: string; at: Date };
 const SCAN_STYLE = {
@@ -126,7 +126,7 @@ function Scanner({ onScan, onMarked }: { onScan: (code: string) => Promise<ScanO
         return;
       }
       const r = out.data;
-      push({ kind: r.ok ? (r.already ? "already" : "ok") : "error", name: r.name, ufr: r.ufr, message: r.message, at: new Date() });
+      push({ kind: r.ok ? (r.already ? "already" : "ok") : "error", name: r.name, ufr: r.ufr, study_field: r.study_field, message: r.message, at: new Date() });
       feedback(r.ok && !r.already);
       if (voiceRef.current) {
         if (r.ok && !r.already) speak(`${r.name}, présent`);
@@ -236,6 +236,7 @@ function Scanner({ onScan, onMarked }: { onScan: (code: string) => Promise<ScanO
           {current.kind === "queued" && <AlertTriangle size={44} />}
           {current.name && <div style={{ fontSize: 24, fontWeight: 800, marginTop: 6 }}>{current.name}</div>}
           {current.ufr && <div style={{ fontSize: 16, fontWeight: 700 }}>UFR : {current.ufr}</div>}
+          {current.study_field && <div style={{ fontSize: 16, fontWeight: 700 }}>Filière : {current.study_field}</div>}
           {current.kind === "ok" && <div style={{ fontSize: 30, fontWeight: 900, letterSpacing: ".08em" }}>PRÉSENT</div>}
           {current.kind === "already" && <div style={{ fontSize: 22, fontWeight: 900, letterSpacing: ".06em" }}>DÉJÀ POINTÉ</div>}
           {(current.kind === "error" || current.kind === "queued") && <div style={{ fontWeight: 700, marginTop: 2 }}>{current.kind === "queued" ? "EN ATTENTE D'ENVOI" : current.message}</div>}
@@ -712,7 +713,7 @@ export default function ManagerLink() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
-    return rows.filter((m) => `${m.first_name} ${m.last_name} ${m.last_name} ${m.first_name} ${m.ufr || ""}`.toLowerCase().includes(q));
+    return rows.filter((m) => `${m.first_name} ${m.last_name} ${m.last_name} ${m.first_name} ${m.ufr || ""} ${m.study_field || ""}`.toLowerCase().includes(q));
   }, [rows, query]);
 
   const present = rows.filter((r) => r.status === "Présent").length;
@@ -725,7 +726,7 @@ export default function ManagerLink() {
 
   const summaryText = useMemo(() => {
     if (!summary) return "";
-    const full = (r: Row) => `${r.first_name} ${r.last_name}${r.ufr ? ` (${r.ufr})` : ""}`;
+    const full = (r: Row) => `${r.first_name} ${r.last_name}${r.ufr || r.study_field ? ` (${[r.ufr, r.study_field].filter(Boolean).join(" · ")})` : ""}`;
     const absents = rows.filter((r) => r.status === "Absent").map(full);
     const lines = [
       `Compte rendu d'appel — ${sheet?.name || ""}`,
@@ -914,7 +915,7 @@ export default function ManagerLink() {
 
                 <div className="input-icon">
                   <Search size={18} />
-                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Chercher (prénom, nom ou UFR)" autoComplete="off" aria-label="Chercher un membre" />
+                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Chercher (prénom, nom, UFR ou filière)" autoComplete="off" aria-label="Chercher un membre" />
                 </div>
 
                 {filtered.map((m) => (
@@ -922,6 +923,7 @@ export default function ManagerLink() {
                     <div style={{ marginBottom: 6 }}>
                       <span style={{ fontWeight: 700 }}>{m.first_name} {m.last_name}</span>
                       {m.ufr && <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 700, color: "#175cd3", background: "#eff8ff", borderRadius: 6, padding: "2px 8px" }}>{m.ufr}</span>}
+                      {m.study_field && <span style={{ marginLeft: 6, fontSize: 13, fontWeight: 700, color: "#067647", background: "#ecfdf3", borderRadius: 6, padding: "2px 8px" }}>{m.study_field}</span>}
                       {pendingIds.has(m.id) && <span title="En attente d'envoi" style={{ marginLeft: 8, fontSize: 13, color: "#8a5a00" }}>⏳ en attente</span>}
                     </div>
                     <div style={{ display: "flex", gap: 6 }}>

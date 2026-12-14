@@ -10,6 +10,7 @@ import PageHeader from "../components/PageHeader";
 import SignupManager from "../components/SignupManager";
 import type { Member } from "../types";
 import { LOGEMENTS } from "../lib/memberOptions";
+import { allFilieres, filieresFor } from "../lib/filieres";
 import { fmtDate, GOUDI, loadStats, type StatsData } from "../lib/stats";
 import { siteUrl } from "../lib/site";
 
@@ -84,7 +85,8 @@ export default function Members() {
     :<label key={f.key}>{f.label}{f.required?" *":""}
       {f.options
         ?<select required={f.required} value={values[f.key]??""} onChange={e=>set({...values,[f.key]:e.target.value})}><option value="">—</option>{((values[f.key]??"")&&!f.options.includes(values[f.key]??"")?[values[f.key]??"",...f.options]:f.options).map(o=><option key={o} value={o}>{o}{f.options!.includes(o)?"":" (ancienne valeur)"}</option>)}</select>
-        :<input required={f.required} type={f.type||"text"} {...(f.type==="number"?{min:1990,max:2100}:{})} value={values[f.key]??""} onChange={e=>set({...values,[f.key]:e.target.value})}/>}
+        :<><input required={f.required} type={f.type||"text"} {...(f.type==="number"?{min:1990,max:2100}:{})} {...(f.key==="study_field"?{list:"filieres-list",placeholder:values.ufr?"Choisis dans la liste ou écris":"Choisis d'abord l'UFR"}:{})} value={values[f.key]??""} onChange={e=>set({...values,[f.key]:e.target.value})}/>
+          {f.key==="study_field"&&<datalist id="filieres-list">{(filieresFor(values.ufr).length?filieresFor(values.ufr):allFilieres()).map(x=><option key={x} value={x}/>)}</datalist>}</>}
     </label>;
   const toPayload=(v:Record<string,string>)=>{
     const n=(x:string)=>(x??"").trim()||null;
@@ -372,7 +374,6 @@ export default function Members() {
         ["Poste dans la section de base",detail.function_name],
         ["Maladie chronique ou allergies",detail.medical_notes],
         ["Date de naissance",detail.birth_date?`${fmtDate(detail.birth_date)}${ageOf(detail.birth_date)!==null?` (${ageOf(detail.birth_date)} ans)`:""}`:null],
-        ["Membre depuis",fmtDate(detail.created_at)],
       ] as [string,string|null][]).map(([l,v])=><div key={l}><div style={{fontSize:12,color:"#667085"}}>{l}</div><div style={{fontWeight:600,wordBreak:"break-word"}}>{v||"—"}</div></div>)}</div>
       {detail.notes&&<div className="panel" style={{marginTop:14,marginBottom:0}}><div style={{fontSize:12,color:"#667085"}}>Notes</div><div>{detail.notes}</div></div>}
 

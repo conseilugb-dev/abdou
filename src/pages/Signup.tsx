@@ -5,6 +5,7 @@ import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import Footer from "../components/Footer";
 import ChoiceChips from "../components/ChoiceChips";
+import FiliereField from "../components/FiliereField";
 import { EMAIL_RE, GROUPES_SANGUINS, LOGEMENTS, NIVEAUX, PHONE_RE, POSTES, SEXES, UFRS } from "../lib/memberOptions";
 
 type Values = Record<string, string>;
@@ -162,11 +163,18 @@ export default function Signup() {
 
             <div className="form-grid">
               {text("room_number", { max: 20, hint: "Ex. 12 (ou « Aucune »)" })}
-              {text("study_field")}
             </div>
 
             {pick("study_level", NIVEAUX)}
-            {pick("ufr", UFRS)}
+            <ChoiceChips
+              id="ufr"
+              title={LABELS.ufr}
+              options={UFRS}
+              selected={v.ufr ? [v.ufr] : []}
+              invalid={missing("ufr")}
+              onPick={(o) => setV((prev) => ({ ...prev, ufr: o, study_field: o === prev.ufr ? prev.study_field : "" }))}
+            />
+            <FiliereField ufr={v.ufr} value={v.study_field} onChange={(x) => set("study_field", x)} invalid={missing("study_field")} />
             {pick("blood_group", GROUPES_SANGUINS, "Tu ne connais pas ton groupe sanguin ? Choisis « Je ne sais pas ».")}
             {pick("gender", SEXES)}
             {pick("scholarship", ["Oui", "Non"])}
