@@ -83,7 +83,7 @@ function feedback(success: boolean) {
 
 type ScanData = { ok: boolean; already?: boolean; member_id?: string; name?: string; ufr?: string | null; study_field?: string | null; message: string };
 type ScanOutcome = { queued: true } | { queued: false; data: ScanData };
-type ScanResult = { kind: "ok" | "already" | "error" | "queued"; name?: string; ufr?: string | null; message: string; at: Date };
+type ScanResult = { kind: "ok" | "already" | "error" | "queued"; name?: string; ufr?: string | null; study_field?: string | null; message: string; at: Date };
 const SCAN_STYLE = {
   ok: { bg: "#e5f5ec", border: "#abefc6", color: "#067647" },
   already: { bg: "#fff8e6", border: "#f5d78a", color: "#8a5a00" },
