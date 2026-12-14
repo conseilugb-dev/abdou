@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Avatar from "../components/Avatar";
 import EmptyState from "../components/EmptyState";
-import { Copy, FileSpreadsheet, FileText, MessageCircle } from "lucide-react";
+import { Copy, FileSpreadsheet, FileText, Mail, MessageCircle } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
 import { loadStats, goudiStreaks, fmtDate, type Streak } from "../lib/stats";
@@ -20,6 +20,8 @@ function waNumber(phone: string | null | undefined): string | null {
   return digits.length >= 11 ? digits : null;
 }
 
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export default function Absences() {
   const [list, setList] = useState<Streak[] | null>(null);
   const [sessions, setSessions] = useState(0);
@@ -28,6 +30,7 @@ export default function Absences() {
   const [error, setError] = useState("");
 
   const [phones, setPhones] = useState<Record<string, string | null>>({});
+  const [emails, setEmails] = useState<Record<string, string | null>>({});
   const [phonesLoaded, setPhonesLoaded] = useState(false);
   const [template, setTemplate] = useState(() => {
     try {
@@ -48,10 +51,12 @@ export default function Absences() {
   }, []);
 
   useEffect(() => {
-    supabase.from("members").select("id,phone").then(({ data }) => {
+    supabase.from("members").select("id,phone,email").then(({ data }) => {
       const map: Record<string, string | null> = {};
-      ((data || []) as { id: string; phone: string | null }[]).forEach((r) => { map[r.id] = r.phone; });
+      const mails: Record<string, string | null> = {};
+      ((data || []) as { id: string; phone: string | null; email: string | null }[]).forEach((r) => { map[r.id] = r.phone; mails[r.id] = r.email; });
       setPhones(map);
+      setEmails(mails);
       setPhonesLoaded(true);
     });
   }, []);
@@ -79,6 +84,18 @@ export default function Absences() {
     const num = number(s);
     return num ? `https://wa.me/${num}?text=${encodeURIComponent(fill(s))}` : null;
   };
+
+  // ----- E-mail -----
+  const mailOf = (s: Streak) => {
+    const e = (emails[s.member.id] || "").trim();
+    return EMAIL_OK.test(e) ? e : null;
+  };
+  const mailLink = (s: Streak) => {
+    const e = mailOf(s);
+    return e ? `mailto:${e}?subject=${encodeURIComponent("Prise de nouvelles")}&body=${encodeURIComponent(fill(s))}` : null;
+  };
+  const mailQueue = rows.filter((s) => !excluded.has(s.member.id) && mailOf(s));
+  const genericMessage = template.replaceAll(" {prenom}", "").replaceAll("{prenom}", "").replaceAll("{nom}", "").replaceAll("{absences}", String(n));
 
   const queue = rows.filter((s) => !excluded.has(s.member.id) && number(s));
   const pending = queue.filter((s) => !sent.has(s.member.id));
@@ -176,6 +193,16 @@ export default function Absences() {
           <button className="secondary" onClick={() => setTemplate(DEFAULT_MESSAGE)}>Message par défaut</button>
         </div>
 
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 10 }}>
+          <button className="secondary" disabled={!mailQueue.length} onClick={() => copy(mailQueue.map((s) => mailOf(s)).join(", "), "e-mails")}>
+            <Mail size={16} /> {copied === "e-mails" ? "E-mails copiés ✔" : `Copier les e-mails (${mailQueue.length})`}
+          </button>
+          <button className="secondary" disabled={!rows.length} onClick={() => copy(genericMessage, "message")}>
+            <Copy size={16} /> {copied === "message" ? "Message copié ✔" : "Copier le message"}
+          </button>
+          <span className="muted" style={{ fontSize: 13 }}>Envoi groupé : colle les adresses dans le champ « Cci » de ton e-mail, puis le message.</span>
+        </div>
+
         <p className="muted" style={{ fontSize: 13, margin: "12px 0 0" }}>
           WhatsApp n'autorise pas l'envoi automatique à plusieurs personnes depuis un site. Le bouton ouvre WhatsApp avec le message déjà écrit pour le
           premier membre : appuyez sur Envoyer dans WhatsApp, revenez ici, puis cliquez sur « Suivant ». Les membres cochés sans numéro sont ignorés.
@@ -189,7 +216,7 @@ export default function Absences() {
               <th style={{ width: 40 }}>
                 <input type="checkbox" checked={allSelected} onChange={toggleAll} style={{ width: 18, height: 18, padding: 0 }} aria-label="Tout sélectionner" />
               </th>
-              <th>Nom</th><th>Prénom</th><th>Absences consécutives</th><th>Plus longue série</th><th>Téléphone</th><th>WhatsApp</th>
+              <th>Nom</th><th>Prénom</th><th>Absences consécutives</th><th>Plus longue série</th><th>Téléphone</th><th>WhatsApp</th><th>E-mail</th>
             </tr>
           </thead>
           <tbody>{rows.map((s) => {
@@ -214,6 +241,15 @@ export default function Absences() {
                     <span className="muted">{phonesLoaded ? "Pas de numéro" : "…"}</span>
                   )}
                   {sent.has(id) && <span className="badge active" style={{ marginLeft: 8 }}>✓ ouvert</span>}
+                </td>
+                <td>
+                  {mailLink(s) ? (
+                    <a className="secondary" style={{ textDecoration: "none", minHeight: 36, padding: "6px 12px" }} href={mailLink(s)!}>
+                      <Mail size={16} /> E-mail
+                    </a>
+                  ) : (
+                    <span className="muted">{phonesLoaded ? "Pas d'e-mail" : "…"}</span>
+                  )}
                 </td>
               </tr>
             );

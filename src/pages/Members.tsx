@@ -307,7 +307,7 @@ export default function Members() {
   function exportArchive(){writeExcel(archived,true);}
 
   return <><PageHeader title="Membres" description={`${counts.active} membre(s) actif(s)${counts.inactive?` · ${counts.inactive} ancien(s) membre(s) masqué(s)`:""}.`} action={<div className="att-actions"><button className="secondary" disabled={!sorted.length} onClick={exportExcel}><Download size={18}/> Exporter</button><button className="secondary" onClick={()=>{setImpOpen(true);setImp(null);setImpMsg("");}}><Upload size={18}/> Importer</button><SignupManager onChanged={load}/><button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Ajouter un membre</button></div>}/>
-    <div className="toolbar"><div className="input-icon search"><Search size={18}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Rechercher…"/></div>
+    <div className="toolbar toolbar-members"><div className="input-icon search search-wide"><Search size={20}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Rechercher un nom ou un prénom…" aria-label="Rechercher un membre" autoComplete="off"/></div>
       <select aria-label="Trier les membres" value={`${sortKey}:${sortDir}`} onChange={e=>{const [k,d]=e.target.value.split(":");setSortKey(k as SortKey);setSortDir(d as "asc"|"desc");}}>
         <option value="last_name:asc">Trier : Nom (A → Z)</option>
         <option value="last_name:desc">Trier : Nom (Z → A)</option>

@@ -6,7 +6,7 @@ import OrgHeader from "../components/OrgHeader";
 import Footer from "../components/Footer";
 import ChoiceChips from "../components/ChoiceChips";
 import FiliereField from "../components/FiliereField";
-import { EMAIL_RE, GROUPES_SANGUINS, LOGEMENTS, NIVEAUX, PHONE_RE, UFRS } from "../lib/memberOptions";
+import { EMAIL_RE, GROUPES_SANGUINS, LOGEMENTS, NIVEAUX, PHONE_RE, POSTES, UFRS } from "../lib/memberOptions";
 
 type Step = "identify" | "edit" | "review" | "done" | "leave" | "left";
 type LinkState = "loading" | "ok" | "invalid" | "expired";
@@ -21,6 +21,7 @@ const EDITABLE: Record<string, string> = {
   study_field: "Filière",
   study_level: "Niveau d'étude",
   ufr: "UFR",
+  function_name: "Poste(s) occupé(s) dans la section de base",
   blood_group: "Groupe sanguin",
   scholarship: "Boursier",
   medical_notes: "Maladie chronique ou allergies",
@@ -89,6 +90,9 @@ export default function MemberSelfUpdate() {
       Object.entries(LISTS).forEach(([k, options]) => {
         initial[k] = options.find((o) => sameText(o, fiche[k])) ?? "";
       });
+      // Postes : on ne garde que ceux de la liste officielle (ordre normalisé)
+      const postesInit = fiche.function_name.split(",").map((x) => x.trim().toLowerCase());
+      initial.function_name = POSTES.filter((p) => postesInit.includes(p.toLowerCase())).join(", ");
       setV(initial);
       setIdentity({ first_name: asText(m.first_name), last_name: asText(m.last_name), gender: asText(m.gender), function_name: asText(m.function_name) });
       setStep("edit");
@@ -235,7 +239,6 @@ export default function MemberSelfUpdate() {
               {readOnly("Prénom", identity.first_name)}
               {readOnly("Nom", identity.last_name)}
               {readOnly("Sexe", identity.gender)}
-              {readOnly("Poste(s)", identity.function_name)}
             </div>
             <p className="muted" style={{ fontSize: 12.5, margin: "6px 0 0", textAlign: "left" }}>
               Ces informations ne se modifient pas ici : contacte un responsable en cas d'erreur.
@@ -249,6 +252,20 @@ export default function MemberSelfUpdate() {
             <div className="form-grid">
               {text("room_number", { max: 20, hint: "Ex. 12 (ou « Aucune »)" })}
             </div>
+            <ChoiceChips
+              id="function_name"
+              title={EDITABLE.function_name}
+              hint="Tu peux cocher plusieurs postes."
+              options={POSTES}
+              selected={(v.function_name ?? "").split(",").map((x) => x.trim()).filter(Boolean)}
+              multi
+              invalid={tried && !(v.function_name ?? "").trim()}
+              onPick={(p) => {
+                const cur = (v.function_name ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+                const next = cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p];
+                set("function_name", POSTES.filter((x) => next.includes(x)).join(", "));
+              }}
+            />
             {pick("study_level", NIVEAUX)}
             <ChoiceChips
               id="ufr"

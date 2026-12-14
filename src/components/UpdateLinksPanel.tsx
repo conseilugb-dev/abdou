@@ -1,7 +1,14 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { Link2, Share2 } from "lucide-react";
+import { Link2, Search, Share2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { siteUrl } from "../lib/site";
+
+type Mb = { id: string; first_name: string; last_name: string; ufr: string | null; phone: string | null; email: string | null };
+type Follow = { done: Map<string, string>; left: number; members: Mb[] };
+const waPhone = (p: string | null) => {
+  const d = (p || "").replace(/\D/g, "");
+  return d.length === 9 ? "221" + d : d.replace(/^00/, "");
+};
 
 type Lnk = { id: string; token: string; label: string | null; created_at: string; expires_at: string; last_used_at: string | null; updates_count: number };
 
@@ -10,6 +17,9 @@ const fmtDay = (v: string) => new Date(v).toLocaleDateString("fr-FR", { day: "nu
 const urlOf = (token: string) => `${siteUrl()}/ma-fiche/${token}`;
 const textOf = (l: Lnk) =>
   `Salam, mets à jour ta fiche de membre (tu auras besoin du numéro de téléphone enregistré au Conseil) : ${urlOf(l.token)}`;
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const mailText = (l: Lnk, first?: string) =>
+  `Salam${first ? " " + first : ""},\n\nMerci de mettre à jour ta fiche de membre via ce lien (tu auras besoin du numéro de téléphone enregistré au Conseil) :\n${urlOf(l.token)}\n\nLe lien expire le ${fmtDay(l.expires_at)}.\n\nMerci !`;
 const hint = (message: string) =>
   /does not exist|schema cache|could not find|relation/i.test(message)
     ? "Fonction pas encore installée : lancez supabase/member_self_update.sql dans Supabase (SQL Editor)."
@@ -38,6 +48,74 @@ export default function UpdateLinksPanel() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Suivi : qui a déjà mis sa fiche à jour (journal d'audit) et qui ne l'a pas encore fait
+  const [follow, setFollow] = useState<Follow | null>(null);
+  const [tab, setTab] = useState<"todo" | "done">("todo");
+  const [q, setQ] = useState("");
+  const [sending, setSending] = useState(false);
+
+  // Envoi automatique via la fonction Supabase « send-update-reminders » (Brevo)
+  async function sendMails(link: Lnk, ids: string[], test: boolean) {
+    if (sending) return;
+    if (!test && !window.confirm(`Envoyer l'e-mail de mise à jour à ${ids.length} membre(s) ?`)) return;
+    setSending(true);
+    setError("");
+    setMsg(test ? "Envoi du test…" : "Envoi en cours… ne ferme pas la page.");
+    let sent = 0, failed = 0, skipped = 0, firstError = "";
+    try {
+      const batches: string[][] = test ? [[]] : [];
+      if (!test) for (let i = 0; i < ids.length; i += 50) batches.push(ids.slice(i, i + 50));
+      for (let b = 0; b < batches.length; b++) {
+        const { data, error: err } = await supabase.functions.invoke("send-update-reminders", {
+          body: { link_id: link.id, member_ids: batches[b], test, site: siteUrl() },
+        });
+        const d = data as { sent?: number; failed?: number; skipped?: number; first_error?: string | null; error?: string } | null;
+        if (err || d?.error) {
+          const notDeployed = /not found|Failed to send|FunctionsFetchError|404/i.test(err?.message || "");
+          setError(d?.error || (notDeployed ? "Fonction d'envoi pas encore installée dans Supabase (voir le guide)." : "Envoi impossible : " + (err?.message || "erreur inconnue")));
+          setMsg("");
+          return;
+        }
+        sent += d?.sent ?? 0; failed += d?.failed ?? 0; skipped += d?.skipped ?? 0;
+        if (d?.first_error && !firstError) firstError = d.first_error;
+        if (!test && batches.length > 1) setMsg(`Envoi en cours… ${Math.min((b + 1) * 50, ids.length)} / ${ids.length}`);
+      }
+      setMsg(test
+        ? (sent ? "Test envoyé à ton adresse ✔ Vérifie ta boîte (et les courriers indésirables)." : "")
+        : `${sent} e-mail(s) envoyé(s)${failed ? ` · ${failed} échec(s)` : ""}${skipped ? ` · ${skipped} sans adresse valide` : ""}.`);
+      if (failed || (test && !sent)) setError(`Certains envois ont échoué : ${firstError || "raison inconnue"}`);
+    } finally {
+      setSending(false);
+    }
+  }
+  const loadFollow = useCallback(async () => {
+    const members: Mb[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error: err } = await supabase
+        .from("members").select("id,first_name,last_name,ufr,phone,email").eq("status", "active")
+        .order("last_name").order("first_name").range(from, from + 999);
+      if (err) { setError(hint(err.message)); return; }
+      members.push(...((data as Mb[]) || []));
+      if (!data || data.length < 1000) break;
+    }
+    const done = new Map<string, string>();
+    let left = 0;
+    for (let from = 0; ; from += 1000) {
+      const { data, error: err } = await supabase
+        .from("audit_logs").select("record_id,action,created_at").in("action", ["member_self_update", "member_self_leave"])
+        .order("created_at", { ascending: false }).range(from, from + 999);
+      if (err) { setError(hint(err.message)); return; }
+      for (const r of (data as { record_id: string | null; action: string; created_at: string }[]) || []) {
+        if (!r.record_id) continue;
+        if (r.action === "member_self_leave") left++;
+        else if (!done.has(r.record_id)) done.set(r.record_id, r.created_at); // la plus récente
+      }
+      if (!data || data.length < 1000) break;
+    }
+    setFollow({ done, left, members });
+  }, []);
+  useEffect(() => { void loadFollow(); }, [loadFollow]);
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -76,8 +154,8 @@ export default function UpdateLinksPanel() {
         modifie ce qui est autorisé puis confirme. Ce lien peut être envoyé à plusieurs membres.
       </p>
       <p className="muted" style={{ margin: "0 0 12px", fontSize: 13 }}>
-        <b>Modifiable :</b> e-mail, téléphone, logement, chambre, filière, niveau, UFR, groupe sanguin, boursier, maladie/allergies.
-        <br /><b>Non modifiable :</b> nom, prénom, sexe, poste. Chaque modification est inscrite au journal.
+        <b>Modifiable :</b> e-mail, téléphone, logement, chambre, filière, niveau, UFR, poste(s), groupe sanguin, boursier, maladie/allergies.
+        <br /><b>Non modifiable :</b> nom, prénom, sexe. Chaque modification est inscrite au journal.
       </p>
       <form onSubmit={create} style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
         <label style={{ flex: "1 1 200px", minWidth: 0, margin: 0 }}>
@@ -116,6 +194,76 @@ export default function UpdateLinksPanel() {
           </div>
         </div>
       ))}
+
+      <h3 style={{ margin: "22px 0 4px" }}>Suivi des mises à jour</h3>
+      {follow === null && <p role="status">Chargement…</p>}
+      {follow && (() => {
+        const done = follow.members.filter((m) => follow.done.has(m.id));
+        const todo = follow.members.filter((m) => !follow.done.has(m.id));
+        const needle = q.trim().toLowerCase();
+        const list = (tab === "done" ? done : todo).filter((m) => !needle || `${m.first_name} ${m.last_name} ${m.last_name} ${m.first_name} ${m.ufr || ""} ${m.phone || ""} ${m.email || ""}`.toLowerCase().includes(needle));
+        const link = links?.[0];
+        return (
+          <>
+            <p className="muted" style={{ margin: "0 0 8px", fontSize: 13.5 }}>
+              <b style={{ color: "#18794e" }}>{done.length}</b> membre(s) déjà mis à jour sur {follow.members.length} actifs
+              {follow.members.length ? ` (${Math.round((done.length / follow.members.length) * 100)} %)` : ""}
+              {follow.left > 0 ? ` · ${follow.left} ont déclaré leur départ` : ""}.
+              Seules les fiches où quelque chose a changé sont comptées.
+            </p>
+            <div style={{ display: "flex", gap: 6, margin: "0 0 8px", flexWrap: "wrap" }}>
+              <button type="button" className={tab === "todo" ? "primary" : "secondary"} onClick={() => setTab("todo")}>Pas encore ({todo.length})</button>
+              <button type="button" className={tab === "done" ? "primary" : "secondary"} onClick={() => setTab("done")}>Déjà mis à jour ({done.length})</button>
+              <button type="button" className="secondary" onClick={() => void loadFollow()}>Actualiser</button>
+            </div>
+            {tab === "todo" && (() => {
+              const emails = todo.map((m) => (m.email || "").trim()).filter((e) => EMAIL_OK.test(e));
+              return emails.length > 0 && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "0 0 8px" }}>
+                  <button type="button" className="secondary" onClick={() => {
+                    void navigator.clipboard.writeText(emails.join(", ")).then(
+                      () => setMsg(`${emails.length} e-mails copiés ✔ Colle-les dans le champ « Cci » de ton e-mail, avec le message du lien.`),
+                      () => setMsg("Copie impossible sur ce navigateur."));
+                  }}>Copier les e-mails ({emails.length})</button>
+                  {link && <button type="button" className="primary" disabled={sending} onClick={() => void sendMails(link, todo.filter((m) => EMAIL_OK.test((m.email || "").trim())).map((m) => m.id), false)}>
+                    {sending ? "Envoi…" : `Envoyer à tous (${emails.length})`}</button>}
+                  {link && <button type="button" className="secondary" disabled={sending} onClick={() => void sendMails(link, [], true)}>M'envoyer un test</button>}
+                  {link && <button type="button" className="secondary" onClick={() => {
+                    void navigator.clipboard.writeText(mailText(link)).then(() => setMsg("Message copié ✔"), () => setMsg("Copie impossible sur ce navigateur."));
+                  }}>Copier le message</button>}
+                </div>
+              );
+            })()}
+            <div className="input-icon" style={{ marginBottom: 8 }}>
+              <Search size={18} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher un nom, prénom, UFR ou téléphone" autoComplete="off" aria-label="Chercher un membre" />
+            </div>
+            {list.length === 0 && <p className="muted" style={{ margin: 0 }}>{tab === "todo" ? "Personne à relancer 🎉" : "Aucun membre pour le moment."}</p>}
+            {list.slice(0, 300).map((m) => (
+              <div key={m.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, borderBottom: "1px solid var(--line-soft)", padding: "7px 0" }}>
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontWeight: 600 }}>{m.first_name} {m.last_name}</span>
+                  {m.ufr && <span className="muted" style={{ marginLeft: 8, fontSize: 12.5 }}>{m.ufr}</span>}
+                  {tab === "done" && <div className="muted" style={{ fontSize: 12 }}>le {fmt(follow.done.get(m.id)!)}</div>}
+                </div>
+                {tab === "todo" && link && (
+                  <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                    {waPhone(m.phone).length >= 9 && (
+                      <a className="secondary" target="_blank" rel="noreferrer" style={{ textDecoration: "none", whiteSpace: "nowrap" }}
+                         href={`https://wa.me/${waPhone(m.phone)}?text=${encodeURIComponent(textOf(link))}`}>WhatsApp</a>
+                    )}
+                    {EMAIL_OK.test((m.email || "").trim()) && (
+                      <a className="secondary" style={{ textDecoration: "none", whiteSpace: "nowrap" }}
+                         href={`mailto:${(m.email || "").trim()}?subject=${encodeURIComponent("Mise à jour de ta fiche de membre")}&body=${encodeURIComponent(mailText(link, m.first_name))}`}>E-mail</a>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            {list.length > 300 && <p className="muted" style={{ fontSize: 12.5 }}>300 premiers résultats affichés : utilise la recherche pour affiner.</p>}
+          </>
+        );
+      })()}
 
       {msg && <p role="status" style={{ margin: "10px 0 0", fontSize: 13.5, fontWeight: 600 }}>{msg}</p>}
     </div>
