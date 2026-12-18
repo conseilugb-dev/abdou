@@ -9,6 +9,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
 import RecurringActivities from "../components/RecurringActivities";
+import { AlarmControl, Countdown } from "../components/ActivityAlarm";
 import ActivityGuests from "../components/ActivityGuests";
 import type { Activity as ActivityType } from "../types";
 import { TYPE_ORDER } from "../lib/stats";
@@ -124,11 +125,12 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
         <h2 style={{margin:0,fontSize:17}}>Activités du jour</h2>
         <span className="muted" style={{textTransform:"capitalize"}}>{new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long",year:"numeric"})}</span>
       </div>
+      <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:6}}><AlarmControl items={todayItems.filter(a=>a.status!=="annulée").map(a=>({id:a.id,name:a.name,start:a.start_datetime}))}/></div>
       {!todayItems.length&&<EmptyState compact icon="activities" title="Aucune activité aujourd'hui"/>}
       {todayItems.map(a=>{const st=effectiveStatus(a);return <div className="att-row" key={a.id} style={st==="en cours"?{padding:"11px 12px",margin:"0 -12px",background:"#eef8f2",borderRadius:10}:{padding:"11px 0"}}>
         <div style={{display:"flex",gap:14,alignItems:"center",minWidth:0}}>
           <div style={{fontWeight:800,fontSize:18,minWidth:56}}>{new Date(a.start_datetime).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}</div>
-          <div style={{minWidth:0}}><div className="att-name">{a.name}</div><div className="muted" style={{fontSize:13}}>{typeName(a.activity_type_id)}{a.location?` · ${a.location}`:""}</div>{a.description&&<div className="muted" title={descriptionToPlain(a.description)} style={{fontSize:13,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:420}}>{descriptionPreview(a.description)}</div>}</div>
+          <div style={{minWidth:0}}><div className="att-name">{a.name}</div><div className="muted" style={{fontSize:13}}>{typeName(a.activity_type_id)}{a.location?` · ${a.location}`:""}</div><Countdown start={a.start_datetime} status={st}/>{a.description&&<div className="muted" title={descriptionToPlain(a.description)} style={{fontSize:13,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:420}}>{descriptionPreview(a.description)}</div>}</div>
         </div>
         <div style={{display:"flex",gap:8,alignItems:"center",flexShrink:0,flexWrap:"wrap"}}>
           <StatusBadge kind={activityKind(st)}/>

@@ -18,7 +18,7 @@ const UFRS = ["SAT", "SJP", "SEFS", "SEG", "S2ATA", "CRAC", "IPSL", "2S", "Forma
 const NIVEAUX = ["Licence 1", "Licence 2", "Licence 3", "Master 1", "Master 2", "Doctorat 1", "Doctorat 2", "Doctorat 3", "Docteur", "Autre"];
 const LOGEMENTS = [
   "HORS CAMPUS", "Village A", "Village B", "Village C", "Village D", "Village E", "Village F", "Village G", "Village H",
-  "Village I", "Village J", "Village K", "Village L", "Village M", "Village N", "Village O", "Village P", "Village Q", "DAROUL MOURCHID",
+  "Village I", "Village J", "Village K", "Village L", "Village M", "Village N", "Village O", "Village P", "Village Q", "Mastercard", "DAROUL MOURCHID",
 ];
 const NR = "Non renseigné";
 

@@ -26,6 +26,73 @@ const hint = (message: string) =>
     : message;
 
 // Onglet « Mise à jour des fiches » : liens que les membres utilisent pour corriger leurs propres informations.
+const FIELD_LABELS: Record<string, string> = {
+  email: "E-mail", phone: "Téléphone", locality: "Logement", room_number: "Chambre", study_field: "Filière",
+  study_level: "Niveau", ufr: "UFR", function_name: "Poste(s)", blood_group: "Groupe sanguin", scholarship: "Boursier",
+  medical_notes: "Maladie / allergies",
+};
+type Chg = { id: string; created_at: string; details: { member?: string; changes?: Record<string, [string | null, string | null]> } | null };
+
+// Liste des modifications faites par les membres via le lien : champ, ancienne valeur -> nouvelle valeur
+function ChangesView({ q }: { q: string }) {
+  const [rows, setRows] = useState<Chg[] | null>(null);
+  const [err, setErr] = useState("");
+  const [onlyField, setOnlyField] = useState("");
+  const load = useCallback(async () => {
+    const out: Chg[] = [];
+    for (let from = 0; from < 3000; from += 1000) {
+      const { data, error } = await supabase.from("audit_logs").select("id,created_at,details")
+        .eq("action", "member_self_update").order("created_at", { ascending: false }).range(from, from + 999);
+      if (error) { setErr(error.message); return; }
+      out.push(...((data as Chg[]) || []));
+      if (!data || data.length < 1000) break;
+    }
+    setRows(out);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  if (err) return <p className="error-box" role="alert">{err}</p>;
+  if (!rows) return <p role="status">Chargement…</p>;
+  const needle = q.trim().toLowerCase();
+  const shown = rows.filter((r) => {
+    const ch = r.details?.changes || {};
+    if (onlyField && !(onlyField in ch) && !((r.details as { fields?: string[] } | null)?.fields || []).includes(onlyField)) return false;
+    return !needle || (r.details?.member || "").toLowerCase().includes(needle);
+  });
+  const val = (x: string | null | undefined) => (x === null || x === undefined || x === "" ? "—" : x);
+  return (
+    <>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "0 0 8px" }}>
+        <select value={onlyField} onChange={(e) => setOnlyField(e.target.value)} aria-label="Filtrer par information" style={{ maxWidth: 260 }}>
+          <option value="">Toutes les informations</option>
+          {Object.entries(FIELD_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+        <button type="button" className="secondary" onClick={() => void load()}>Actualiser</button>
+        <span className="muted" style={{ fontSize: 13 }}>{shown.length} mise(s) à jour</span>
+      </div>
+      {shown.length === 0 && <p className="muted" style={{ margin: 0 }}>Aucune modification pour le moment.</p>}
+      {shown.slice(0, 200).map((r) => {
+        const ch = r.details?.changes || {};
+        const keys = Object.keys(ch);
+        return (
+          <div key={r.id} style={{ borderBottom: "1px solid var(--line-soft)", padding: "9px 0" }}>
+            <div><b>{r.details?.member || "Membre"}</b> <span className="muted" style={{ fontSize: 12.5 }}>le {fmt(r.created_at)}</span></div>
+            {keys.map((k) => (
+              <div key={k} style={{ fontSize: 14, overflowWrap: "anywhere" }}>
+                <span className="muted">{FIELD_LABELS[k] || k} :</span> {val(ch[k]?.[0])} <b>→</b> <b>{val(ch[k]?.[1])}</b>
+              </div>
+            ))}
+            {(r.details as { fields?: string[] } | null)?.fields?.includes("medical_notes") && (
+              <div style={{ fontSize: 14 }}><span className="muted">{FIELD_LABELS.medical_notes} :</span> modifié (contenu non affiché)</div>
+            )}
+          </div>
+        );
+      })}
+      {shown.length > 200 && <p className="muted" style={{ fontSize: 12.5 }}>200 premières mises à jour affichées : utilise la recherche ou le filtre.</p>}
+    </>
+  );
+}
+
 export default function UpdateLinksPanel() {
   const [links, setLinks] = useState<Lnk[] | null>(null);
   const [label, setLabel] = useState("");
@@ -51,7 +118,7 @@ export default function UpdateLinksPanel() {
 
   // Suivi : qui a déjà mis sa fiche à jour (journal d'audit) et qui ne l'a pas encore fait
   const [follow, setFollow] = useState<Follow | null>(null);
-  const [tab, setTab] = useState<"todo" | "done">("todo");
+  const [tab, setTab] = useState<"todo" | "done" | "changes">("todo");
   const [q, setQ] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -201,7 +268,7 @@ export default function UpdateLinksPanel() {
         const done = follow.members.filter((m) => follow.done.has(m.id));
         const todo = follow.members.filter((m) => !follow.done.has(m.id));
         const needle = q.trim().toLowerCase();
-        const list = (tab === "done" ? done : todo).filter((m) => !needle || `${m.first_name} ${m.last_name} ${m.last_name} ${m.first_name} ${m.ufr || ""} ${m.phone || ""} ${m.email || ""}`.toLowerCase().includes(needle));
+        const list = (tab === "changes" ? [] : tab === "done" ? done : todo).filter((m) => !needle || `${m.first_name} ${m.last_name} ${m.last_name} ${m.first_name} ${m.ufr || ""} ${m.phone || ""} ${m.email || ""}`.toLowerCase().includes(needle));
         const link = links?.[0];
         return (
           <>
@@ -214,8 +281,29 @@ export default function UpdateLinksPanel() {
             <div style={{ display: "flex", gap: 6, margin: "0 0 8px", flexWrap: "wrap" }}>
               <button type="button" className={tab === "todo" ? "primary" : "secondary"} onClick={() => setTab("todo")}>Pas encore ({todo.length})</button>
               <button type="button" className={tab === "done" ? "primary" : "secondary"} onClick={() => setTab("done")}>Déjà mis à jour ({done.length})</button>
+              <button type="button" className={tab === "changes" ? "primary" : "secondary"} onClick={() => setTab("changes")}>Modifications</button>
               <button type="button" className="secondary" onClick={() => void loadFollow()}>Actualiser</button>
             </div>
+            {tab === "todo" && (() => {
+              const nums = todo.map((m) => waPhone(m.phone)).filter((p) => p.length >= 11).map((p) => "+" + p);
+              return nums.length > 0 && (
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", margin: "0 0 8px" }}>
+                  <button type="button" className="secondary" onClick={() => {
+                    void navigator.clipboard.writeText(nums.join(", ")).then(
+                      () => setMsg(`${nums.length} numéros copiés ✔ Colle-les dans le champ destinataires de ton SMS (ou liste de diffusion WhatsApp), avec le message.`),
+                      () => setMsg("Copie impossible sur ce navigateur."));
+                  }}>Copier les numéros ({nums.length})</button>
+                  <button type="button" className="secondary" onClick={() => {
+                    void navigator.clipboard.writeText(nums.join("\n")).then(
+                      () => setMsg(`${nums.length} numéros copiés, un par ligne ✔`),
+                      () => setMsg("Copie impossible sur ce navigateur."));
+                  }}>Un par ligne</button>
+                  {link && <button type="button" className="secondary" onClick={() => {
+                    void navigator.clipboard.writeText(textOf(link)).then(() => setMsg("Message SMS copié ✔"), () => setMsg("Copie impossible sur ce navigateur."));
+                  }}>Copier le message SMS</button>}
+                </div>
+              );
+            })()}
             {tab === "todo" && (() => {
               const emails = todo.map((m) => (m.email || "").trim()).filter((e) => EMAIL_OK.test(e));
               return emails.length > 0 && (
@@ -238,12 +326,14 @@ export default function UpdateLinksPanel() {
               <Search size={18} />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Chercher un nom, prénom, UFR ou téléphone" autoComplete="off" aria-label="Chercher un membre" />
             </div>
-            {list.length === 0 && <p className="muted" style={{ margin: 0 }}>{tab === "todo" ? "Personne à relancer 🎉" : "Aucun membre pour le moment."}</p>}
+            {tab === "changes" && <ChangesView q={q} />}
+            {tab !== "changes" && list.length === 0 && <p className="muted" style={{ margin: 0 }}>{tab === "todo" ? "Personne à relancer 🎉" : "Aucun membre pour le moment."}</p>}
             {list.slice(0, 300).map((m) => (
               <div key={m.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, borderBottom: "1px solid var(--line-soft)", padding: "7px 0" }}>
                 <div style={{ minWidth: 0 }}>
                   <span style={{ fontWeight: 600 }}>{m.first_name} {m.last_name}</span>
                   {m.ufr && <span className="muted" style={{ marginLeft: 8, fontSize: 12.5 }}>{m.ufr}</span>}
+                  {tab === "todo" && m.phone && <div className="muted" style={{ fontSize: 12.5 }}>{m.phone}</div>}
                   {tab === "done" && <div className="muted" style={{ fontSize: 12 }}>le {fmt(follow.done.get(m.id)!)}</div>}
                 </div>
                 {tab === "todo" && link && (
@@ -251,6 +341,10 @@ export default function UpdateLinksPanel() {
                     {waPhone(m.phone).length >= 9 && (
                       <a className="secondary" target="_blank" rel="noreferrer" style={{ textDecoration: "none", whiteSpace: "nowrap" }}
                          href={`https://wa.me/${waPhone(m.phone)}?text=${encodeURIComponent(textOf(link))}`}>WhatsApp</a>
+                    )}
+                    {waPhone(m.phone).length >= 11 && (
+                      <a className="secondary" style={{ textDecoration: "none", whiteSpace: "nowrap" }}
+                         href={`sms:+${waPhone(m.phone)}?&body=${encodeURIComponent(textOf(link))}`}>SMS</a>
                     )}
                     {EMAIL_OK.test((m.email || "").trim()) && (
                       <a className="secondary" style={{ textDecoration: "none", whiteSpace: "nowrap" }}

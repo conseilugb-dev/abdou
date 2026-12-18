@@ -9,7 +9,7 @@ import EmptyState from "../components/EmptyState";
 import { descriptionForDisplay } from "../lib/site";
 
 type Status = "Présent" | "Absent";
-type Row = { id: string; first_name: string; last_name: string; ufr: string | null; study_field?: string | null; status: Status | null };
+type Row = { id: string; first_name: string; last_name: string; ufr: string | null; study_field?: string | null; status: Status | null; busy_elsewhere?: string | null };
 type Sheet = {
   found: boolean;
   name?: string;
@@ -39,22 +39,6 @@ const BUTTONS: { value: Status; label: string; color: string }[] = [
 const PREFIX = "MJM:";
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
-
-function speak(text: string) {
-  try {
-    if (!("speechSynthesis" in window)) return;
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = "fr-FR";
-    u.rate = 0.95;
-    const voice = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith("fr"));
-    if (voice) u.voice = voice;
-    synth.speak(u);
-  } catch {
-    /* voix non disponible */
-  }
-}
 
 function feedback(success: boolean) {
   try {
@@ -95,9 +79,6 @@ function Scanner({ onScan, onMarked }: { onScan: (code: string) => Promise<ScanO
   const [running, setRunning] = useState(false);
   const [camError, setCamError] = useState("");
   const [results, setResults] = useState<ScanResult[]>([]);
-  const [voiceOn, setVoiceOn] = useState(true);
-  const voiceRef = useRef(voiceOn);
-  voiceRef.current = voiceOn;
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -122,17 +103,11 @@ function Scanner({ onScan, onMarked }: { onScan: (code: string) => Promise<ScanO
       if (out.queued) {
         push({ kind: "queued", message: "Hors ligne : scan gardé sur ce téléphone, envoi dès que le réseau revient.", at: new Date() });
         feedback(true);
-        if (voiceRef.current) speak("Scan gardé, envoi plus tard.");
         return;
       }
       const r = out.data;
       push({ kind: r.ok ? (r.already ? "already" : "ok") : "error", name: r.name, ufr: r.ufr, study_field: r.study_field, message: r.message, at: new Date() });
       feedback(r.ok && !r.already);
-      if (voiceRef.current) {
-        if (r.ok && !r.already) speak(`${r.name}, présent`);
-        else if (r.ok) speak(`${r.name}, déjà pointé`);
-        else speak(r.name ? `${r.name}. ${r.message}` : r.message);
-      }
       if (r.ok && r.member_id) onMarked(r.member_id);
     },
     [onScan, onMarked]
@@ -170,7 +145,6 @@ function Scanner({ onScan, onMarked }: { onScan: (code: string) => Promise<ScanO
 
   async function start() {
     setCamError("");
-    if (voiceRef.current) speak("Scanner prêt");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
       const video = videoRef.current;
@@ -195,11 +169,6 @@ function Scanner({ onScan, onMarked }: { onScan: (code: string) => Promise<ScanO
 
   return (
     <div>
-      <label style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 700, margin: "6px 0 12px" }}>
-        <input type="checkbox" checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} style={{ width: 20, height: 20, padding: 0 }} />
-        Lire le nom à haute voix
-      </label>
-
       <div style={{ position: "relative", maxWidth: 520, margin: "0 auto" }}>
         <video ref={videoRef} muted playsInline style={{ width: "100%", aspectRatio: "4 / 3", objectFit: "cover", borderRadius: 16, background: "#000", display: "block" }} />
         {running && (
@@ -929,11 +898,13 @@ export default function ManagerLink() {
                     <div style={{ display: "flex", gap: 6 }}>
                       {BUTTONS.map((b) => {
                         const on = m.status === b.value;
+                        const blocked = b.value === "Présent" && !on && !!m.busy_elsewhere;
                         return (
                           <button
                             key={b.value}
                             type="button"
-                            disabled={!!busyId || locked}
+                            disabled={!!busyId || locked || blocked}
+                            title={blocked ? `Déjà présent(e) à « ${m.busy_elsewhere} »` : undefined}
                             onClick={() => void mark(m, b.value)}
                             aria-pressed={on}
                             style={{
@@ -946,6 +917,11 @@ export default function ManagerLink() {
                         );
                       })}
                     </div>
+                    {m.busy_elsewhere && m.status !== "Présent" && (
+                      <div style={{ marginTop: 6, fontSize: 13, fontWeight: 600, color: "#b54708", background: "#fffaeb", borderRadius: 6, padding: "4px 8px" }}>
+                        ⚠️ Déjà présent(e) à « {m.busy_elsewhere} » (même horaire)
+                      </div>
+                    )}
                   </div>
                 ))}
 

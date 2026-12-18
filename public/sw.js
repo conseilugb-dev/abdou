@@ -29,6 +29,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // Supabase, polices… : on ne touche à rien
+  if (url.pathname === "/alarme.mp3") return; // sonnerie : lue directement par le navigateur (lecture audio par morceaux)
 
   // Pages : réseau d'abord, dernière version gardée en secours (hors ligne)
   if (req.mode === "navigate") {

@@ -8,7 +8,7 @@ export const NIVEAUX = ["Licence 1", "Licence 2", "Licence 3", "Master 1", "Mast
 export const LOGEMENTS = [
   "HORS CAMPUS", "DAROUL MOURCHID",
   "Village A", "Village B", "Village C", "Village D", "Village E", "Village F", "Village G", "Village H", "Village I",
-  "Village J", "Village K", "Village L", "Village M", "Village N", "Village O", "Village P", "Village Q",
+  "Village J", "Village K", "Village L", "Village M", "Village N", "Village O", "Village P", "Village Q", "Mastercard",
 ];
 // « Inconnu » : le membre ne connaît pas son groupe sanguin (le champ reste obligatoire)
 export const GROUPES_SANGUINS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "Inconnu"];
