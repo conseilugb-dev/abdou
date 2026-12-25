@@ -1,7 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import StatusBadge from "./StatusBadge";
 import EmptyState from "./EmptyState";
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
 type Template = {
@@ -56,6 +56,48 @@ export default function RecurringActivities({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Modification d'une règle déjà enregistrée
+  const [editId, setEditId] = useState<string | null>(null);
+  const [edit, setEdit] = useState({ activity_type_id: "", name: "", location: "", duration: "", weekday: 4, time: "21:00" });
+
+  function startEdit(t: Template) {
+    setError("");
+    setEditId(t.id);
+    setEdit({
+      activity_type_id: t.activity_type_id || "",
+      name: t.name,
+      location: t.location || "",
+      duration: t.duration_minutes ? String(t.duration_minutes) : "",
+      weekday: t.weekday,
+      time: t.start_time.slice(0, 5),
+    });
+  }
+
+  async function saveEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editId) return;
+    setBusy(true);
+    setError("");
+    const { error: rpcError } = await supabase.rpc("update_recurring_activity", {
+      p_id: editId,
+      p_activity_type_id: edit.activity_type_id || null,
+      p_name: edit.name,
+      p_location: edit.location,
+      p_weekday: edit.weekday,
+      p_start_time: `${edit.time}:00`,
+      p_duration_minutes: edit.duration ? Number(edit.duration) : null,
+    });
+    setBusy(false);
+    if (rpcError) {
+      setError(/function .*update_recurring_activity|schema cache/i.test(rpcError.message)
+        ? "Lance d'abord recurring_edit.sql dans Supabase (SQL Editor)."
+        : friendly(rpcError.message));
+      return;
+    }
+    setEditId(null);
+    await load();
+    onChanged();
+  }
 
   async function load() {
     const { data, error: loadError } = await supabase.from("recurring_activities").select("*");
@@ -175,7 +217,49 @@ export default function RecurringActivities({
 
         {sorted.length > 0 && (
           <div className="att-list" style={{ marginBottom: 22 }}>
-            {sorted.map((t) => (
+            {sorted.map((t) => editId === t.id ? (
+              <form key={t.id} onSubmit={saveEdit} style={{ border: "1px solid var(--line)", borderRadius: 12, padding: 14 }}>
+                <h3 style={{ margin: "0 0 10px" }}>Modifier la récurrence</h3>
+                <div className="form-grid">
+                  <label>
+                    Type d'activité
+                    <select value={edit.activity_type_id} onChange={(e) => setEdit({ ...edit, activity_type_id: e.target.value })}>
+                      <option value="">— Aucun —</option>
+                      {types.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    Nom
+                    <input required value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+                  </label>
+                  <label>
+                    Jour
+                    <select value={edit.weekday} onChange={(e) => setEdit({ ...edit, weekday: Number(e.target.value) })}>
+                      {DAY_ORDER.map((d) => <option key={d} value={d}>{DAYS[d]}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    Heure
+                    <input required type="time" value={edit.time} onChange={(e) => setEdit({ ...edit, time: e.target.value })} />
+                  </label>
+                  <label>
+                    Durée en minutes (facultatif)
+                    <input type="number" min={1} step={1} value={edit.duration} onChange={(e) => setEdit({ ...edit, duration: e.target.value })} />
+                  </label>
+                  <label>
+                    Lieu (facultatif)
+                    <input value={edit.location} onChange={(e) => setEdit({ ...edit, location: e.target.value })} />
+                  </label>
+                </div>
+                <p className="muted" style={{ fontSize: 13, margin: "10px 0 0" }}>
+                  Les activités à venir de cette règle sont mises à jour. Si tu changes le jour ou l'heure, celles sans présence sont recréées au nouvel horaire ; celles déjà pointées sont gardées. Le passé n'est jamais modifié.
+                </p>
+                <div className="modal-actions">
+                  <button type="button" className="secondary" onClick={() => setEditId(null)}>Annuler</button>
+                  <button className="primary" disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
+                </div>
+              </form>
+            ) : (
               <div className="att-row" key={t.id}>
                 <div style={{ minWidth: 0 }}>
                   <div className="att-name">{t.name}</div>
@@ -190,6 +274,9 @@ export default function RecurringActivities({
                   {t.active ? <StatusBadge kind="member" label="Active" /> : <StatusBadge kind="paused" />}
                   <button type="button" className="secondary" onClick={() => toggle(t)}>
                     {t.active ? "Mettre en pause" : "Réactiver"}
+                  </button>
+                  <button type="button" className="icon-btn" title="Modifier" onClick={() => startEdit(t)}>
+                    <Pencil size={17} />
                   </button>
                   <button type="button" className="icon-btn danger" title="Supprimer" onClick={() => remove(t)}>
                     <Trash2 size={17} />

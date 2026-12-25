@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import EmptyState from "./EmptyState";
 import { Trash2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
+import { siteUrl } from "../lib/site";
 
 type Guest = {
   id: string;
@@ -44,6 +45,9 @@ export default function ActivityGuests({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [copiedNums, setCopiedNums] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [inviting, setInviting] = useState("");
   const lastNameRef = useRef<HTMLInputElement>(null);
 
   async function load() {
@@ -122,6 +126,55 @@ export default function ActivityGuests({
 
   const dateText = new Date(activity.start_datetime).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
 
+  // Message WhatsApp : {prenom} est remplacé par le prénom de chaque invité
+  const defaultMsg = `Bonjour {prenom}!`;
+  const template = msg || defaultMsg;
+  const waNumber = (p: string) => {
+    let d = p.replace(/\D/g, "");
+    if (d.startsWith("00")) d = d.slice(2);
+    return d.length === 9 ? "221" + d : d; // numéro sénégalais sans indicatif : on ajoute 221
+  };
+  const waHref = (g: Guest) =>
+    `https://wa.me/${waNumber(g.phone || "")}?text=${encodeURIComponent(template.replace(/\{prenom\}/gi, g.first_name))}`;
+  const withPhone = guests.filter((g) => g.phone);
+
+  // Crée un lien d'inscription à usage unique pour cet invité et l'envoie sur son WhatsApp
+  async function inviteToJoin(g: Guest) {
+    if (!g.phone || inviting) return;
+    setError("");
+    setInviting(g.id);
+    // On ouvre l'onglet tout de suite (sinon le navigateur peut bloquer l'ouverture après l'attente)
+    const tab = window.open("about:blank", "_blank");
+    const { data, error: linkError } = await supabase
+      .from("member_signup_links")
+      .insert({ label: `${g.first_name} ${g.last_name}`.slice(0, 80) })
+      .select("token")
+      .single();
+    setInviting("");
+    if (linkError || !data) {
+      tab?.close();
+      setError(/does not exist|schema cache|relation/i.test(linkError?.message || "")
+        ? "Fonction pas encore installée : lancez supabase/member_signup.sql dans Supabase (SQL Editor)."
+        : friendly(linkError?.message || "Création du lien impossible.", linkError?.code));
+      return;
+    }
+    const link = `${siteUrl()}/inscription/${(data as { token: string }).token}`;
+    const text = `Salam ${g.first_name}, c’est la commission d’administration conseil UGB. Nous serions heureux de te contacter pour que tu remplisses ce lien. Inscris-toi en remplissant ce formulaire (lien personnel, à usage unique) : ${link}`;
+    const url = `https://wa.me/${waNumber(g.phone)}?text=${encodeURIComponent(text)}`;
+    if (tab) tab.location.href = url;
+    else window.location.href = url;
+  }
+
+  async function copyNumbers() {
+    try {
+      await navigator.clipboard.writeText(withPhone.map((g) => g.phone).join(", "));
+      setCopiedNums(true);
+      setTimeout(() => setCopiedNums(false), 2000);
+    } catch {
+      alert("Copie impossible sur ce navigateur.");
+    }
+  }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" style={{ width: "min(640px,100%)", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
@@ -165,6 +218,13 @@ export default function ActivityGuests({
         {loading && <p className="muted">Chargement…</p>}
         {!loading && !guests.length && !error && <EmptyState compact icon="guests" title="Aucun invité" hint="Ajoute les personnes extérieures à l'organisation ci-dessus." />}
 
+        {withPhone.length > 0 && (
+          <label style={{ display: "block", margin: "0 0 12px" }}>
+            Message WhatsApp <span className="muted">({"{prenom}"} = prénom de l'invité)</span>
+            <textarea rows={3} value={template} onChange={(e) => setMsg(e.target.value)} style={{ width: "100%" }} />
+          </label>
+        )}
+
         {guests.length > 0 && (
           <div className="att-list">
             {guests.map((g) => (
@@ -177,6 +237,16 @@ export default function ActivityGuests({
                     </div>
                   )}
                 </div>
+                {g.phone && (
+                  <a className="secondary" target="_blank" rel="noreferrer" style={{ textDecoration: "none", marginRight: 8 }} href={waHref(g)}>
+                    WhatsApp
+                  </a>
+                )}
+                {g.phone && (
+                  <button type="button" className="secondary" style={{ marginRight: 8 }} disabled={!!inviting} onClick={() => void inviteToJoin(g)} title="Envoie sur WhatsApp un lien pour s'inscrire comme membre">
+                    {inviting === g.id ? "Création…" : "Inviter à s'inscrire"}
+                  </button>
+                )}
                 <button type="button" className="icon-btn danger" title="Retirer" onClick={() => remove(g)}>
                   <Trash2 size={17} />
                 </button>
@@ -186,6 +256,9 @@ export default function ActivityGuests({
         )}
 
         <div className="modal-actions">
+          {withPhone.length > 0 && (
+            <button type="button" className="secondary" onClick={copyNumbers}>{copiedNums ? "Numéros copiés" : `Copier les numéros (${withPhone.length})`}</button>
+          )}
           {guests.length > 0 && (
             <button type="button" className="secondary" onClick={copyList}>{copied ? "Liste copiée" : "Copier la liste"}</button>
           )}

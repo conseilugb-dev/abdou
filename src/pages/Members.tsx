@@ -173,6 +173,14 @@ export default function Members() {
   async function add(e:FormEvent){
     e.preventDefault();
     if(!form.phone.trim()){alert("Le téléphone est obligatoire.");return;}
+    // Membre déjà existant (même téléphone, même nom) : on refuse l'ajout
+    const phoneKey=(p:unknown)=>{let d=String(p??"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length>9)d=d.slice(-9);return d.length>=7?d:null;};
+    const kPhone=phoneKey(form.phone);
+    const sameName=members.filter(x=>norm(x.first_name)===norm(form.first_name)&&norm(x.last_name)===norm(form.last_name));
+    const samePhone=kPhone?members.find(x=>phoneKey(x.phone)===kPhone):undefined;
+    const exist=samePhone||sameName.find(x=>!phoneKey(x.phone));
+    if(exist){alert(`Ce membre existe déjà : ${exist.first_name} ${exist.last_name} (${exist.status==="active"?"actif":"inactif — tu peux le réactiver depuis sa fiche"}). Ajout refusé.`);return;}
+    if(sameName.length&&!confirm(`Un membre nommé ${sameName[0].first_name} ${sameName[0].last_name} existe déjà avec un AUTRE numéro de téléphone.\n\nC'est une autre personne (homonyme) ? OK = ajouter, Annuler = ne pas ajouter.`))return;
     const payload:Record<string,unknown>={...toPayload(form),status:"active"};
     if(photoFile){const url=await uploadPhoto(photoFile);if(!url)return;payload.photo_url=url;}
     const {error}=await supabase.from("members").insert(payload);
