@@ -15,7 +15,7 @@ type Space = {
     recent: { name: string; date: string; status: string }[];
   };
   contributions: {
-    amount: number; months_paid: number; total_paid: number;
+    amount: number; declared_this_month?: boolean; months_paid: number; total_paid: number;
     months: { month: string; paid: boolean; paid_at: string | null; amount: number | null }[];
   };
 };
@@ -58,6 +58,16 @@ export default function MemberSpace() {
       return;
     }
     setData(r as unknown as Space);
+  }
+
+  async function declare() {
+    setBusy(true);
+    setError("");
+    const { data: res, error: err } = await supabase.rpc("space_declare_payment", { p_phone: phone.trim() });
+    setBusy(false);
+    const r = res as { ok?: boolean; message?: string } | null;
+    if (err || !r?.ok) { setError(r?.message || "Action impossible. Réessaie."); return; }
+    setData((d) => (d ? { ...d, contributions: { ...d.contributions, declared_this_month: true } } : d));
   }
 
   async function register() {
@@ -122,8 +132,18 @@ export default function MemberSpace() {
                     Payer {money(COTISATION_MONTANT)} FCFA avec Wave
                   </a>
                   <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
-                    Si le lien ne s'ouvre pas, ajoute le numéro {WAVE_NUMERO} à tes contacts. Ton paiement apparaît ici une fois enregistré par un responsable.
+                    Si le lien ne s'ouvre pas, ajoute le numéro {WAVE_NUMERO} à tes contacts.
                   </p>
+                  {data.contributions.declared_this_month ? (
+                    <p style={{ margin: "12px 0 0", fontWeight: 700, color: "#b54708" }}>
+                      ⏳ Paiement déclaré : un responsable le vérifie et te enverra ton reçu.
+                    </p>
+                  ) : (
+                    <button type="button" className="secondary full" style={{ marginTop: 12 }} disabled={busy} onClick={() => void declare()}>
+                      J'ai payé : prévenir le responsable
+                    </button>
+                  )}
+                  {error && <div className="error-box" role="alert" style={{ marginTop: 10 }}>{error}</div>}
                 </>
               )}
             </div>

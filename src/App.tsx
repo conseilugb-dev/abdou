@@ -21,6 +21,7 @@ import Statistics from "./pages/Statistics";
 import Absences from "./pages/Absences";
 import Cotisations from "./pages/Cotisations";
 import MemberSpace from "./pages/MemberSpace";
+import PaymentValidation from "./pages/PaymentValidation";
 import Settings from "./pages/Settings";
 import Users from "./pages/Users";
 import Exports from "./pages/Exports";
@@ -156,6 +157,7 @@ export default function App() {
       <Route path="/m/:token" element={<ManagerLink />} />
       <Route path="/inscription/:token" element={<Signup />} />
       <Route path="/mon-espace" element={<MemberSpace />} />
+      <Route path="/paiements" element={<PaymentValidation />} />
       <Route path="/ma-fiche/:token" element={<MemberSelfUpdate />} />
 
       <Route

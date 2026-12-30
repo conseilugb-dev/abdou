@@ -1,11 +1,12 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, BarChart3, ClipboardCheck, QrCode, ScanLine, TrendingUp, Users } from "lucide-react";
+import { AlertTriangle, BarChart3, ClipboardCheck, Hourglass, QrCode, ScanLine, TrendingUp, UserPlus, Users, Wallet } from "lucide-react";
 import StatusBadge from "../components/StatusBadge";
 import EmptyState from "../components/EmptyState";
 import PageHeader from "../components/PageHeader";
 import DocumentsBox from "../components/DocumentsBox";
 import { supabase } from "../lib/supabase";
+import { COTISATION_MONTANT } from "../lib/cotisation";
 import { fmtDate, goudiStreaks, loadStats, type StatsData } from "../lib/stats";
 
 type Upcoming = {
@@ -70,6 +71,8 @@ export default function Dashboard() {
   const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
   const [typeNames, setTypeNames] = useState<Map<string, string>>(new Map());
   const [inactive, setInactive] = useState(0);
+  const [pending, setPending] = useState(0);                       // inscriptions à valider
+  const [cotis, setCotis] = useState<{ paid: number; declared: number } | null>(null); // cotisations du mois
   const [error, setError] = useState("");
   const [firstName, setFirstName] = useState("");
 
@@ -105,6 +108,21 @@ export default function Dashboard() {
       .select("id", { count: "exact", head: true })
       .eq("status", "inactive")
       .then(({ count }) => setInactive(count || 0));
+
+    // Demandes d'inscription en attente (sans effet si la fonction n'est pas installée)
+    supabase
+      .from("member_requests")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending")
+      .then(({ count, error: e }) => { if (!e) setPending(count || 0); });
+
+    // Cotisations du mois en cours (sans effet si cotisations.sql n'est pas lancé)
+    const first = new Date();
+    const mo = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, "0")}-01`;
+    Promise.all([
+      supabase.from("contributions").select("id", { count: "exact", head: true }).eq("month", mo),
+      supabase.from("payment_declarations").select("id", { count: "exact", head: true }).eq("month", mo),
+    ]).then(([c, d]) => { if (!c.error) setCotis({ paid: c.count || 0, declared: d.error ? 0 : d.count || 0 }); });
   }, []);
 
   const v = useMemo(() => {
@@ -146,7 +164,9 @@ export default function Dashboard() {
   if (!data || !v) return <div className="center-screen">Chargement…</div>;
 
   const delta = v.month !== null && v.prevMonth !== null ? v.month - v.prevMonth : null;
-  const todo = v.toFix.length + v.streaks.length;
+  const todo = v.toFix.length + v.streaks.length + pending;
+  const nMembers = data.members.length;
+  const cotisRate = cotis && nMembers ? Math.min(100, Math.round((cotis.paid / nMembers) * 100)) : null;
 
   const cards = [
     {
@@ -172,10 +192,17 @@ export default function Dashboard() {
       Icon: Users,
       color: undefined as string | undefined,
     },
+    ...(cotis ? [{
+      label: "Cotisations du mois",
+      value: cotisRate === null ? "—" : `${cotisRate}%`,
+      sub: `${cotis.paid} / ${nMembers} payé(s)${cotis.declared ? ` · ${cotis.declared} à vérifier` : ""}`,
+      Icon: Wallet,
+      color: cotisRate === null ? undefined : rateColor(cotisRate),
+    }] : []),
     {
       label: "À traiter",
       value: String(todo),
-      sub: todo === 0 ? "Tout est à jour" : `${plural(v.toFix.length, "appel")} à régulariser · ${v.streaks.length} à relancer`,
+      sub: todo === 0 ? "Tout est à jour" : `${plural(v.toFix.length, "appel")} à régulariser · ${v.streaks.length} à relancer${pending ? ` · ${plural(pending, "inscription")}` : ""}`,
       Icon: AlertTriangle,
       color: todo ? RED : GREEN,
     },
@@ -193,6 +220,7 @@ export default function Dashboard() {
           { to: "/scan", label: "Scanner l'entrée", sub: "Pointer avec la carte QR", Icon: ScanLine },
           { to: "/attendance", label: "Faire l'appel", sub: "Marquer les présences à la main", Icon: ClipboardCheck },
           { to: "/members", label: "Cartes de membre", sub: "Afficher et envoyer un QR", Icon: QrCode },
+          { to: "/cotisations", label: "Cotisations", sub: "Suivre et relancer les paiements", Icon: Wallet },
         ].map(({ to, label, sub, Icon }) => (
           <Link key={to} to={to} className="panel" style={{ margin: 0, display: "flex", alignItems: "center", gap: 14, textDecoration: "none", color: "inherit" }}>
             <Icon size={30} color="var(--brand)" />
@@ -251,6 +279,15 @@ export default function Dashboard() {
         <Box title="À traiter">
           {todo === 0 && <EmptyState compact tone="ok" icon="ok" title="Tout est à jour" hint="Aucun appel en retard, aucun membre à relancer." />}
 
+          {pending > 0 && (
+            <>
+              <SubTitle link={{ to: "/members", label: "Valider" }}>Inscriptions</SubTitle>
+              <Row
+                left={<span style={{ fontWeight: 600 }}><UserPlus size={15} style={{ verticalAlign: "-2px", marginRight: 6 }} />{plural(pending, "demande")} d'inscription à valider</span>}
+              />
+            </>
+          )}
+
           {v.toFix.length > 0 && (
             <>
               <SubTitle link={{ to: "/attendance", label: "Saisir les présences" }}>Appels à régulariser</SubTitle>
@@ -285,6 +322,25 @@ export default function Dashboard() {
           )}
         </Box>
       </div>
+
+      {cotis && (
+        <div style={{ marginTop: 16 }}>
+          <Box title="Cotisations du mois" link={{ to: "/cotisations", label: "Suivre les paiements" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 30, fontWeight: 800, color: cotisRate === null ? undefined : rateColor(cotisRate) }}>{cotis.paid} / {nMembers}</span>
+              <span className="muted">membres à jour · {(cotis.paid * COTISATION_MONTANT).toLocaleString("fr-FR")} FCFA encaissés</span>
+            </div>
+            <div style={{ height: 8, background: "#eaecf0", borderRadius: 99, margin: "10px 0 8px" }}>
+              <div style={{ width: `${cotisRate ?? 0}%`, height: 8, borderRadius: 99, background: cotisRate === null ? "#98a2b3" : rateColor(cotisRate) }} />
+            </div>
+            {cotis.declared > 0 ? (
+              <Small><Hourglass size={13} style={{ verticalAlign: "-2px" }} /> {plural(cotis.declared, "paiement")} déclaré{cotis.declared > 1 ? "s" : ""} par les membres, à vérifier.</Small>
+            ) : (
+              <Small>Reste à payer : {Math.max(0, nMembers - cotis.paid)} membre(s).</Small>
+            )}
+          </Box>
+        </div>
+      )}
 
       <div style={{ marginTop: 16 }}>
         <DocumentsBox />

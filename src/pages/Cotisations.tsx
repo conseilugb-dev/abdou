@@ -38,6 +38,7 @@ export default function Cotisations() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [members, setMembers] = useState<M[]>([]);
   const [paid, setPaid] = useState<Paid[]>([]);
+  const [declared, setDeclared] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<"unpaid" | "paid" | "all">("unpaid");
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -60,6 +61,8 @@ export default function Cotisations() {
         : con.error.message);
       return;
     }
+    const dec = await supabase.from("payment_declarations").select("member_id").eq("month", `${month}-01`);
+    setDeclared(new Set(((dec.data as { member_id: string }[]) || []).map((x) => x.member_id)));
     setMembers((mem.data as M[]) || []);
     setPaid((con.data as Paid[]) || []);
   }, [month]);
@@ -155,6 +158,21 @@ export default function Cotisations() {
         </div>
       </div>
 
+      <div style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 14, marginBottom: 16 }}>
+        <strong>Lien pour la personne qui valide les paiements</strong>
+        <p className="muted" style={{ margin: "4px 0 10px", fontSize: 13.5 }}>
+          Protégé par un mot de passe (à lui donner séparément). Elle voit seulement la liste des paiements, valide et envoie le reçu sur WhatsApp.
+        </p>
+        <div style={{ wordBreak: "break-all", fontWeight: 600, marginBottom: 10 }}>{`${siteUrl()}/paiements`}</div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <a className="primary" href={`https://wa.me/?text=${encodeURIComponent(`Salam, voici le lien pour vérifier et valider les paiements des cotisations :\n${siteUrl()}/paiements\n\nLe mot de passe te sera donné séparément. Après avoir vérifié un paiement dans Wave, appuie sur « Valider » : le reçu s'ouvre dans WhatsApp, prêt à envoyer au membre.`)}`} target="_blank" rel="noreferrer" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <MessageCircle size={15} /> Envoyer le lien sur WhatsApp
+          </a>
+          <button type="button" className="secondary" onClick={() => copy(`${siteUrl()}/paiements`, "Lien")}>Copier le lien</button>
+          <a className="secondary" href={`${siteUrl()}/paiements`} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>Ouvrir la page</a>
+        </div>
+      </div>
+
       <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
         <button type="button" className="secondary" onClick={() => setMonth(shiftMonth(month, -1))}>←</button>
         <strong style={{ minWidth: 160, textAlign: "center" }}>{monthLabel(month)}</strong>
@@ -210,7 +228,7 @@ export default function Cotisations() {
               <div style={{ minWidth: 0 }}>
                 <div className="att-name">{m.first_name} {m.last_name}</div>
                 <div className="muted" style={{ fontSize: 13 }}>
-                  {p ? `✔ Payé le ${new Date(p.paid_at).toLocaleDateString("fr-FR")}` : "Pas encore payé"}
+                  {p ? `✔ Payé le ${new Date(p.paid_at).toLocaleDateString("fr-FR")}` : declared.has(m.id) ? "💬 A déclaré avoir payé (à vérifier)" : "Pas encore payé"}
                   {m.phone ? ` · ${m.phone}` : " · pas de numéro"}
                 </div>
               </div>
