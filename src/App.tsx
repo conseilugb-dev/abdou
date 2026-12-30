@@ -19,6 +19,8 @@ import Activities from "./pages/Activities";
 import Attendance from "./pages/Attendance";
 import Statistics from "./pages/Statistics";
 import Absences from "./pages/Absences";
+import Cotisations from "./pages/Cotisations";
+import MemberSpace from "./pages/MemberSpace";
 import Settings from "./pages/Settings";
 import Users from "./pages/Users";
 import Exports from "./pages/Exports";
@@ -46,6 +48,7 @@ function AppRoutes({ session }: { session: Session | null }) {
 
         {/* Pages protégées (identifiant + mot de passe) */}
         <Route path="/members" element={<Protected session={session}><Members /></Protected>} />
+        <Route path="/cotisations" element={<Protected session={session}><Cotisations /></Protected>} />
         <Route path="/exports" element={<Protected session={session}><Exports /></Protected>} />
         <Route path="/users" element={<Protected session={session}><Users /></Protected>} />
         <Route path="/settings" element={<Protected session={session}><Settings /></Protected>} />
@@ -152,6 +155,7 @@ export default function App() {
       <Route path="/card/:token" element={<MemberCard />} />
       <Route path="/m/:token" element={<ManagerLink />} />
       <Route path="/inscription/:token" element={<Signup />} />
+      <Route path="/mon-espace" element={<MemberSpace />} />
       <Route path="/ma-fiche/:token" element={<MemberSelfUpdate />} />
 
       <Route

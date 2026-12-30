@@ -2,7 +2,7 @@ import { CSSProperties, ReactNode, useEffect, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity, BarChart3, ClipboardCheck, FileDown, LayoutDashboard,
-  Download, LogIn, LogOut, UserX, Menu, Settings, Users, UserCog, X
+  Download, LogIn, Wallet, LogOut, UserX, Menu, Settings, Users, UserCog, X
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import Footer from "./Footer";
@@ -20,6 +20,7 @@ const publicLinks = [
 // Réservé aux utilisateurs connectés
 const privateLinks = [
   ["/members", "Membres", Users, "#e58a7d"],
+  ["/cotisations", "Cotisations", Wallet, "#f2c14e"],
   ["/exports", "Exports", FileDown, "#4fd1c5"],
   ["/users", "Utilisateurs", UserCog, "#8fa0ff"],
   ["/settings", "Paramètres", Settings, "#c9b8b2"],
