@@ -6,3 +6,36 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# ---- En-têtes de sécurité (appliqués à toutes les pages) ----
+[[headers]]
+  for = "/*"
+  [headers.values]
+    # Interdit d'afficher le site dans une page d'un autre site (protège contre le « clickjacking »)
+    X-Frame-Options = "DENY"
+    # Le navigateur ne doit pas deviner le type des fichiers
+    X-Content-Type-Options = "nosniff"
+    # N'envoie pas les adresses complètes (avec les jetons des liens) aux autres sites
+    Referrer-Policy = "no-referrer"
+    # Force HTTPS pendant 1 an
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    # Caméra autorisée pour le scan QR ; micro, localisation et paiement fermés
+    Permissions-Policy = "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
+    # Le site ne peut se connecter qu'à lui-même et à Supabase ; scripts uniquement du site
+    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' blob: data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob:; manifest-src 'self'; object-src 'self' blob:; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+# Les fichiers générés (nom avec empreinte) peuvent être gardés très longtemps en cache
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# Le service worker et la page d'accueil doivent toujours être revérifiés
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"

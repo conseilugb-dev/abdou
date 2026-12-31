@@ -1,7 +1,12 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
+import { downloadReceiptPdf } from "../lib/receipt";
+import { Pencil, Save, X, ShieldCheck, Clock, History } from "lucide-react";
+import ChoiceChips from "../components/ChoiceChips";
+import FiliereField from "../components/FiliereField";
+import { EMAIL_RE, GROUPES_SANGUINS, LOGEMENTS, NIVEAUX, PHONE_RE, POSTES, UFRS } from "../lib/memberOptions";
 import { COTISATION_MONTANT, WAVE_LIEN, WAVE_MARCHAND, WAVE_NUMERO } from "../lib/cotisation";
 
 type Space = {
@@ -15,8 +20,8 @@ type Space = {
     recent: { name: string; date: string; status: string }[];
   };
   contributions: {
-    amount: number; declared_this_month?: boolean; months_paid: number; total_paid: number;
-    months: { month: string; paid: boolean; paid_at: string | null; amount: number | null }[];
+    amount: number; declared_this_month?: boolean; rejected_this_month?: boolean; months_paid: number; total_paid: number;
+    months: { month: string; paid: boolean; paid_at: string | null; amount: number | null; receipt_no?: string | null }[];
   };
 };
 
@@ -32,12 +37,192 @@ const STATUS_COLOR: Record<string, string> = { "Présent": "#18794e", "Absent": 
 const box = { border: "1px solid var(--line)", borderRadius: 14, padding: 14, marginTop: 14, textAlign: "left" } as const;
 
 // Page publique : le membre saisit son numéro de téléphone pour voir ses infos, sa présence et ses versements.
+type Profile = Record<string, string | null>;
+type Loaded = {
+  ok: boolean; message?: string; member: Profile; has_email: boolean;
+  pending: { field: string; new_value: string; created_at: string }[];
+  history: { date: string; action: string; fields: string[] | null }[];
+};
+
+const FIELD_LABEL: Record<string, string> = {
+  first_name: "Prénom", last_name: "Nom", phone: "Téléphone", email: "E-mail", function_name: "Poste", locality: "Logement",
+  room_number: "Chambre", study_field: "Filière", study_level: "Niveau", ufr: "UFR", blood_group: "Groupe sanguin",
+  scholarship: "Boursier", medical_notes: "Santé",
+};
+const ACTION_LABEL: Record<string, string> = {
+  member_space_update: "Modifié par toi", member_self_update: "Modifié par toi", profile_request_approved: "Demande acceptée", profile_request_rejected: "Demande refusée",
+};
+const SENSITIVE = ["first_name", "last_name", "phone", "email"];
+
+const section = { border: "1px solid var(--line)", borderRadius: 14, padding: 14, marginTop: 14, textAlign: "left" } as const;
+
+type Props = { phone: string; onClose: () => void; onSaved: () => void };
+
+// Formulaire « Modifier mes informations » de l'espace membre.
+function MemberProfileEditor({ phone, onClose, onSaved }: Props) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [v, setV] = useState<Profile>({});
+  const [proof, setProof] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState<{ applied: number; pending: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void (async () => {
+      const { data, error: err } = await supabase.rpc("space_profile_get", { p_phone: phone });
+      const r = data as Loaded | null;
+      if (err || !r?.ok) {
+        setError(err && /function|schema cache|does not exist/i.test(err.message) ? "La modification n'est pas encore activée (member_space_edit.sql)." : r?.message || "Impossible de charger ta fiche.");
+        return;
+      }
+      setLoaded(r);
+      const init: Profile = {};
+      for (const k of Object.keys(r.member)) init[k] = r.member[k] ?? "";
+      setV(init);
+    })();
+  }, [phone]);
+
+  const set = (k: string, val: string) => setV((p) => ({ ...p, [k]: val }));
+  const orig = loaded?.member ?? {};
+  const norm = (k: string, x: string | null | undefined) => (k === "email" ? (x ?? "").trim().toLowerCase() : (x ?? "").trim());
+  const sensitiveChanged = SENSITIVE.filter((k) => norm(k, v[k]) !== norm(k, orig[k]) && norm(k, v[k]) !== "");
+  const needProof = !!loaded?.has_email && sensitiveChanged.length > 0;
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (v.email && !EMAIL_RE.test(v.email.trim())) { setError("Adresse e-mail invalide."); return; }
+    if (v.phone && !PHONE_RE.test(v.phone.trim())) { setError("Numéro de téléphone invalide."); return; }
+    if (needProof && !proof.trim()) { setError("Saisis ton adresse e-mail actuelle pour confirmer que c'est bien toi."); return; }
+    if (sensitiveChanged.length > 0 && !confirm(
+      `Ces informations seront envoyées à l'administrateur pour validation : ${sensitiveChanged.map((k) => FIELD_LABEL[k]).join(", ")}.\n\nContinuer ?`)) return;
+    setBusy(true);
+    const { data, error: err } = await supabase.rpc("space_profile_save", { p_phone: phone, p_data: v, p_proof: proof });
+    setBusy(false);
+    const r = data as { ok: boolean; message?: string; applied?: number; pending?: number } | null;
+    if (err || !r?.ok) { setError(r?.message || "Enregistrement impossible. Réessaie plus tard."); return; }
+    setDone({ applied: r.applied ?? 0, pending: r.pending ?? 0 });
+    onSaved();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  const input = (k: string, label: string, opts: { type?: string; max?: number; hint?: string } = {}) => (
+    <label>
+      {label}
+      <input type={opts.type ?? "text"} value={v[k] ?? ""} maxLength={opts.max ?? 120} placeholder={opts.hint} onChange={(e) => set(k, e.target.value)} />
+    </label>
+  );
+  const pick = (k: string, label: string, options: string[]) => (
+    <ChoiceChips id={k} title={label} options={options} selected={v[k] ? [v[k] as string] : []} onPick={(o) => set(k, o)} />
+  );
+
+  if (done) {
+    return (
+      <div style={{ ...section, borderColor: "#abefc6", background: "#ecfdf3" }}>
+        <strong style={{ color: "#067647" }}>✔ Modifications enregistrées</strong>
+        {done.applied > 0 && <p style={{ margin: "8px 0 0" }}>{done.applied} information(s) mise(s) à jour tout de suite.</p>}
+        {done.pending > 0 && <p style={{ margin: "8px 0 0" }}>{done.pending} information(s) sensible(s) envoyée(s) à l'administrateur : elles changeront après sa validation.</p>}
+        {done.applied === 0 && done.pending === 0 && <p style={{ margin: "8px 0 0" }}>Aucun changement détecté.</p>}
+        <button type="button" className="secondary full" style={{ marginTop: 12 }} onClick={onClose}><X size={16} style={{ verticalAlign: -3 }} /> Fermer</button>
+      </div>
+    );
+  }
+
+  if (!loaded) {
+    return (
+      <div style={section}>
+        {error ? <div className="error-box" role="alert">{error}</div> : <span className="muted">Chargement de ta fiche…</span>}
+        <button type="button" className="secondary full" style={{ marginTop: 10 }} onClick={onClose}><X size={16} style={{ verticalAlign: -3 }} /> Fermer</button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={save} style={{ marginTop: 14, textAlign: "left" }}>
+      {loaded.pending.length > 0 && (
+        <div style={{ ...section, borderColor: "#fedf89", background: "#fffaeb", marginTop: 0 }}>
+          <strong><Clock size={16} style={{ verticalAlign: -3 }} /> En attente de validation</strong>
+          {loaded.pending.map((p) => (
+            <div key={p.field} style={{ fontSize: 14, marginTop: 4 }}>{FIELD_LABEL[p.field]} → <strong>{p.new_value}</strong></div>
+          ))}
+        </div>
+      )}
+
+      <div style={section}>
+        <strong><ShieldCheck size={16} style={{ verticalAlign: -3 }} /> Identité et contact</strong>
+        <p className="muted" style={{ margin: "4px 0 8px", fontSize: 13 }}>
+          Ces changements sont vérifiés par l'administrateur avant d'être appliqués.
+        </p>
+        <div className="form-grid">
+          {input("first_name", "Prénom", { max: 80 })}
+          {input("last_name", "Nom", { max: 80 })}
+          {input("phone", "Téléphone", { type: "tel", max: 30, hint: "Ex. 77 123 45 67" })}
+          {input("email", "E-mail", { type: "email" })}
+        </div>
+        {needProof && (
+          <label style={{ marginTop: 10 }}>
+            Ton adresse e-mail actuelle (pour confirmer que c'est toi) *
+            <input type="email" autoComplete="off" value={proof} onChange={(e) => setProof(e.target.value)} placeholder="L'e-mail enregistré au Conseil" />
+          </label>
+        )}
+      </div>
+
+      <div style={section}>
+        <strong>Informations personnelles</strong>
+        <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>Enregistrées tout de suite.</p>
+        {pick("locality", "Logement au campus", LOGEMENTS)}
+        <div className="form-grid">{input("room_number", "Chambre", { max: 20, hint: "Ex. 12" })}</div>
+        <ChoiceChips
+          id="function_name" title="Poste(s) occupé(s)" hint="Tu peux cocher plusieurs postes." options={POSTES} multi
+          selected={(v.function_name ?? "").split(",").map((x) => x.trim()).filter(Boolean)}
+          onPick={(p) => {
+            const cur = (v.function_name ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+            const next = cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p];
+            set("function_name", POSTES.filter((x) => next.includes(x)).join(", "));
+          }}
+        />
+        {pick("study_level", "Niveau d'étude", NIVEAUX)}
+        <ChoiceChips id="ufr" title="UFR" options={UFRS} selected={v.ufr ? [v.ufr as string] : []}
+          onPick={(o) => setV((prev) => ({ ...prev, ufr: o, study_field: o === prev.ufr ? prev.study_field ?? "" : "" }))} />
+        <FiliereField ufr={v.ufr ?? ""} value={v.study_field ?? ""} onChange={(x) => set("study_field", x)} />
+        {pick("blood_group", "Groupe sanguin", GROUPES_SANGUINS)}
+        {pick("scholarship", "Boursier", ["Oui", "Non"])}
+        <label style={{ marginTop: 12 }}>
+          Maladie / allergies
+          <textarea rows={2} maxLength={300} placeholder="Écris « Aucune » si tu n'en as pas" value={v.medical_notes ?? ""} onChange={(e) => set("medical_notes", e.target.value)} />
+        </label>
+      </div>
+
+      {loaded.history.length > 0 && (
+        <div style={section}>
+          <strong><History size={16} style={{ verticalAlign: -3 }} /> Historique de mes modifications</strong>
+          {loaded.history.map((h, i) => (
+            <div key={i} style={{ fontSize: 13.5, marginTop: 4 }}>
+              {new Date(h.date).toLocaleDateString("fr-FR")} · {ACTION_LABEL[h.action] || h.action}
+              {h.fields && h.fields.length > 0 && <span className="muted"> ({h.fields.map((f) => FIELD_LABEL[f] || f).join(", ")})</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {error && <div className="error-box" role="alert" style={{ marginTop: 12 }}>{error}</div>}
+      <button className="primary full" style={{ marginTop: 14 }} disabled={busy}>
+        <Save size={17} style={{ verticalAlign: -3 }} /> {busy ? "Enregistrement…" : "Enregistrer les modifications"}
+      </button>
+      <button type="button" className="secondary full" style={{ marginTop: 8 }} onClick={onClose} disabled={busy}>
+        <X size={16} style={{ verticalAlign: -3 }} /> Annuler
+      </button>
+    </form>
+  );
+}
+
 export default function MemberSpace() {
   const [phone, setPhone] = useState("");
   const [data, setData] = useState<Space | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(false);
+  const [editing, setEditing] = useState(false);
   const navigate = useNavigate();
 
   async function submit(e: FormEvent) {
@@ -60,6 +245,12 @@ export default function MemberSpace() {
     setData(r as unknown as Space);
   }
 
+  async function refresh() {
+    const { data: res } = await supabase.rpc("member_space", { p_phone: phone.trim() });
+    const r = res as ({ ok?: boolean } & Partial<Space>) | null;
+    if (r?.ok) setData(r as unknown as Space);
+  }
+
   async function declare() {
     setBusy(true);
     setError("");
@@ -67,7 +258,7 @@ export default function MemberSpace() {
     setBusy(false);
     const r = res as { ok?: boolean; message?: string } | null;
     if (err || !r?.ok) { setError(r?.message || "Action impossible. Réessaie."); return; }
-    setData((d) => (d ? { ...d, contributions: { ...d.contributions, declared_this_month: true } } : d));
+    setData((d) => (d ? { ...d, contributions: { ...d.contributions, declared_this_month: true, rejected_this_month: false } } : d));
   }
 
   async function register() {
@@ -119,6 +310,12 @@ export default function MemberSpace() {
           <div>
             <h2 style={{ margin: "8px 0 0" }}>{data.member.first_name} {data.member.last_name}</h2>
             <p className="muted" style={{ margin: "4px 0 0" }}>N° {data.member.member_number}</p>
+            {!editing && (
+              <button type="button" className="secondary full" style={{ marginTop: 12 }} onClick={() => setEditing(true)}>
+                <Pencil size={16} style={{ verticalAlign: -3 }} /> Modifier mes informations
+              </button>
+            )}
+            {editing && <MemberProfileEditor phone={phone.trim()} onClose={() => setEditing(false)} onSaved={() => void refresh()} />}
 
             {/* Paiement */}
             <div style={{ ...box, borderColor: thisMonth?.paid ? "#abefc6" : "#fedf89", background: thisMonth?.paid ? "#ecfdf3" : "#fffaeb" }}>
@@ -139,9 +336,16 @@ export default function MemberSpace() {
                       ⏳ Paiement déclaré : un responsable le vérifie et te enverra ton reçu.
                     </p>
                   ) : (
-                    <button type="button" className="secondary full" style={{ marginTop: 12 }} disabled={busy} onClick={() => void declare()}>
-                      J'ai payé : prévenir le responsable
-                    </button>
+                    <>
+                      {data.contributions.rejected_this_month && (
+                        <p style={{ margin: "12px 0 0", fontWeight: 700, color: "#b42318" }}>
+                          ❌ Ton paiement n'a pas été retrouvé. Vérifie ton application Wave, puis réessaie.
+                        </p>
+                      )}
+                      <button type="button" className="secondary full" style={{ marginTop: 12 }} disabled={busy} onClick={() => void declare()}>
+                        J'ai payé : prévenir le responsable
+                      </button>
+                    </>
                   )}
                   {error && <div className="error-box" role="alert" style={{ marginTop: 10 }}>{error}</div>}
                 </>
@@ -193,7 +397,15 @@ export default function MemberSpace() {
                 <div key={x.month} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", fontSize: 14, borderTop: i ? "1px solid var(--line)" : undefined }}>
                   <span>{monthLabel(x.month)}</span>
                   {x.paid
-                    ? <strong style={{ color: "#18794e" }}>✔ {money(x.amount || COTISATION_MONTANT)} F{x.paid_at ? ` · ${new Date(x.paid_at).toLocaleDateString("fr-FR")}` : ""}</strong>
+                    ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                        <strong style={{ color: "#18794e" }}>✔ {money(x.amount || COTISATION_MONTANT)} F{x.paid_at ? ` · ${new Date(x.paid_at).toLocaleDateString("fr-FR")}` : ""}</strong>
+                        {x.receipt_no && x.paid_at && (
+                          <button type="button" className="secondary" style={{ padding: "3px 9px", fontSize: 12.5 }} title="Télécharger le reçu en PDF"
+                            onClick={() => void downloadReceiptPdf({ receiptNo: x.receipt_no!, memberName: `${data.member.first_name} ${data.member.last_name}`, phone: data.member.phone, months: [x.month], amountPerMonth: x.amount || COTISATION_MONTANT, paidAt: x.paid_at!, validator: "Commission Administrative" })}>
+                            Reçu PDF
+                          </button>
+                        )}
+                      </span>
                     : <span style={{ color: "#b42318", fontWeight: 600 }}>Non payé</span>}
                 </div>
               ))}

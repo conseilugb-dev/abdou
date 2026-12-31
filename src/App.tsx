@@ -1,30 +1,36 @@
-import { ReactElement, useEffect, useState } from "react";
+import { ReactElement, Suspense, lazy, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
 
 import Login from "./pages/Login";
-import ResetPassword from "./pages/ResetPassword";
-import CheckIn from "./pages/CheckIn";
-import MemberCard from "./pages/MemberCard";
-import Scan from "./pages/Scan";
-import ManagerLink from "./pages/ManagerLink";
-import Signup from "./pages/Signup";
-import MemberSelfUpdate from "./pages/MemberSelfUpdate";
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const CheckIn = lazy(() => import("./pages/CheckIn"));
+const MemberCard = lazy(() => import("./pages/MemberCard"));
+const Scan = lazy(() => import("./pages/Scan"));
+const ManagerLink = lazy(() => import("./pages/ManagerLink"));
+const Signup = lazy(() => import("./pages/Signup"));
+const MemberSelfUpdate = lazy(() => import("./pages/MemberSelfUpdate"));
 
 import Layout from "./components/Layout";
-import Dashboard from "./pages/Dashboard";
-import Members from "./pages/Members";
-import Activities from "./pages/Activities";
-import Attendance from "./pages/Attendance";
-import Statistics from "./pages/Statistics";
-import Absences from "./pages/Absences";
-import Cotisations from "./pages/Cotisations";
-import MemberSpace from "./pages/MemberSpace";
-import PaymentValidation from "./pages/PaymentValidation";
-import Settings from "./pages/Settings";
-import Users from "./pages/Users";
-import Exports from "./pages/Exports";
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Members = lazy(() => import("./pages/Members"));
+const Activities = lazy(() => import("./pages/Activities"));
+const Attendance = lazy(() => import("./pages/Attendance"));
+const Statistics = lazy(() => import("./pages/Statistics"));
+const Absences = lazy(() => import("./pages/Absences"));
+const Cotisations = lazy(() => import("./pages/Cotisations"));
+const MemberSpace = lazy(() => import("./pages/MemberSpace"));
+const PaymentValidation = lazy(() => import("./pages/PaymentValidation"));
+const Payments = lazy(() => import("./pages/Payments"));
+const ChangeRequests = lazy(() => import("./pages/ChangeRequests"));
+const Journal = lazy(() => import("./pages/Journal"));
+const Users = lazy(() => import("./pages/Users"));
+const Exports = lazy(() => import("./pages/Exports"));
+
+// Chargement à la demande : chaque page (et ses bibliothèques lourdes : Excel, PDF, graphiques)
+// n'est téléchargée qu'au moment où on l'ouvre, ce qui accélère le démarrage du site.
+const PageLoading = () => <div className="center-screen" role="status">Chargement…</div>;
 
 // Verrouillage automatique : si la page reste cachée plus de 2 minutes
 // (changement d'onglet, autre application, écran verrouillé, page fermée),
@@ -39,6 +45,7 @@ function Protected({ session, children }: { session: Session | null; children: R
 function AppRoutes({ session }: { session: Session | null }) {
   return (
     <Layout session={session}>
+      <Suspense fallback={<PageLoading />}>
       <Routes>
         {/* Pages publiques (sans connexion) */}
         <Route path="/dashboard" element={<Dashboard />} />
@@ -52,11 +59,14 @@ function AppRoutes({ session }: { session: Session | null }) {
         <Route path="/cotisations" element={<Protected session={session}><Cotisations /></Protected>} />
         <Route path="/exports" element={<Protected session={session}><Exports /></Protected>} />
         <Route path="/users" element={<Protected session={session}><Users /></Protected>} />
-        <Route path="/settings" element={<Protected session={session}><Settings /></Protected>} />
+        <Route path="/demandes" element={<Protected session={session}><ChangeRequests /></Protected>} />
+        <Route path="/payments" element={<Protected session={session}><Payments /></Protected>} />
+        <Route path="/journal" element={<Protected session={session}><Journal /></Protected>} />
         <Route path="/scan" element={<Protected session={session}><Scan /></Protected>} />
 
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
+      </Suspense>
     </Layout>
   );
 }
@@ -146,6 +156,7 @@ export default function App() {
   }
 
   return (
+    <Suspense fallback={<PageLoading />}>
     <Routes>
       <Route
         path="/reset-password"
@@ -182,5 +193,6 @@ export default function App() {
         }
       />
     </Routes>
+    </Suspense>
   );
 }

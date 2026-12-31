@@ -8,7 +8,8 @@ import { GOUDI, TYPE_ORDER } from "./stats";
    Types
    ============================================================ */
 export type Cell = string | number;
-export type ReportKind = "synthese" | "stats" | "attendance" | "roll" | "members" | "activities" | "matrix" | "absences";
+export type ReportKind = "synthese" | "stats" | "attendance" | "roll" | "members" | "activities" | "matrix" | "absences" | "cotisations"
+  | "financier" | "paiements" | "impayes" | "assiduite" | "inactifs" | "mensuel" | "annuel";
 
 export type RSheet = {
   name: string;          // nom de la feuille Excel
@@ -42,12 +43,15 @@ export type RActivity = {
 export type RAttendance = { activity_id: string; member_id: string; status: string; method: string; check_in_at: string | null };
 export type RGuest = { activity_id: string; first_name: string; last_name: string; phone?: string | null };
 export type RType = { id: string; name: string };
+export type RContribution = { member_id: string; month: string; amount: number; paid_at: string; receipt_no: string | null; validated_by: string | null; method?: string | null };
 export type ExportData = {
   members: RMember[]; activities: RActivity[]; attendance: RAttendance[]; guests: RGuest[]; types: RType[]; guestsAvailable: boolean;
+  contributions?: RContribution[];
 };
 export type Options = {
   from: string; to: string; type: string; includeInactive: boolean; includeUnmarked: boolean;
   memberFilter?: (m: RMember) => boolean;
+  method?: string;   // moyen de paiement (rapports financiers)
 };
 
 export const REPORTS: { id: ReportKind; label: string; desc: string }[] = [
@@ -57,6 +61,14 @@ export const REPORTS: { id: ReportKind; label: string; desc: string }[] = [
   { id: "roll", label: "Liste nominative", desc: "Pour chaque activité : la liste des noms des présents, des excusés, des absents et des invités, avec la ponctualité (première / dernière arrivée, retard moyen, part QR)." },
   { id: "members", label: "Membres", desc: "Fiche complète de chaque membre (contacts, âge, UFR, filière, niveau…) et ses statistiques de présence (QR, retard moyen, séries)." },
   { id: "activities", label: "Activités", desc: "Toutes les activités avec lieu, horaires, durée, type, présents, excusés, absents, invités et taux de présence, plus bilan par type et par mois." },
+  { id: "financier", label: "Financier", desc: "Rapport financier : recettes, cotisations encaissées, évolution mensuelle, répartition par moyen de paiement et historique de chaque encaissement." },
+  { id: "paiements", label: "Paiements", desc: "Liste des paiements validés (nom, téléphone, montant, date, période, moyen, n° de reçu, statut) et liste des retards de paiement." },
+  { id: "impayes", label: "Cotisations impayées", desc: "Les membres actifs qui n'ont pas payé le dernier mois de la période, à relancer, avec leur dernier paiement." },
+  { id: "assiduite", label: "Assiduité des membres", desc: "Classement des membres : activités tenues, présences, excusés, absences non justifiées et taux individuel (présences ÷ activités tenues × 100), évolution par mois et membres les plus réguliers." },
+  { id: "inactifs", label: "Membres inactifs", desc: "Liste des anciens membres (inactifs) avec leurs coordonnées et informations de fiche." },
+  { id: "mensuel", label: "Rapport mensuel", desc: "Le bilan du mois (par défaut le mois en cours, ou le mois de la date de début) : présences, activités et cotisations dans un seul dossier." },
+  { id: "annuel", label: "Rapport annuel", desc: "Le bilan de l'année (par défaut l'année en cours, ou l'année de la date de début) : présences, activités et cotisations dans un seul dossier." },
+  { id: "cotisations", label: "Cotisations", desc: "Rapport des cotisations : total encaissé, taux de paiement par mois, état de chaque membre mois par mois et liste des membres à relancer." },
   { id: "matrix", label: "Matrice de présence", desc: "Tableau membres × activités (P = présent, A = absent, E = excusé) avec totaux et taux." },
   { id: "absences", label: "Absences", desc: "Membres classés par nombre d'absences, séries d'absences consécutives, membres à relancer, dates des absences." },
 ];
@@ -94,7 +106,15 @@ export async function loadExportData(): Promise<ExportData> {
     }
     guestsAvailable = true;
   } catch { /* table des invités absente : on ignore */ }
-  return { members, activities, attendance, guests, types, guestsAvailable };
+  let contributions: RContribution[] = [];
+  try {
+    try {
+      contributions = await fetchAll<RContribution>("contributions", "member_id,month,amount,paid_at,receipt_no,validated_by,method");
+    } catch {
+      contributions = await fetchAll<RContribution>("contributions", "member_id,month,amount,paid_at,receipt_no,validated_by");
+    }
+  } catch { /* cotisations.sql pas encore lancé : rapport Cotisations vide */ }
+  return { members, activities, attendance, guests, types, guestsAvailable, contributions };
 }
 
 /* ============================================================
@@ -641,7 +661,211 @@ function buildCharts(acts: ActInfo[], stats: MStat[]): RChart[] {
 /* ============================================================
    Construction d'un rapport
    ============================================================ */
+/* ============================================================
+   Rapport des cotisations
+   ============================================================ */
+function buildCotisationsReport(d: ExportData, o: Options): Report {
+  const pool = d.members.filter((m) => m.status === "active" && (!o.memberFilter || o.memberFilter(m)));
+  const poolIds = new Set(pool.map((m) => m.id));
+  const all = (d.contributions ?? []).filter((c) => poolIds.has(c.member_id) && (!o.method || (c.method || "wave") === o.method));
+  const nowKey = (() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}`; })();
+  const keys = all.map((c) => c.month.slice(0, 7)).sort();
+  let startKey = o.from ? o.from.slice(0, 7) : keys[0] || nowKey;
+  let endKey = o.to ? o.to.slice(0, 7) : nowKey;
+  if (endKey > nowKey) endKey = nowKey;
+  if (startKey > endKey) startKey = endKey;
+  const months: string[] = [];
+  for (let [y, m] = startKey.split("-").map(Number); `${y}-${String(m).padStart(2, "0")}` <= endKey && months.length < 36; m++) {
+    if (m > 12) { m = 1; y++; }
+    months.push(`${y}-${String(m).padStart(2, "0")}`);
+  }
+  const inRange = all.filter((c) => months.includes(c.month.slice(0, 7)));
+  const money = (n: number) => `${n.toLocaleString("fr-FR").replace(/[\u202f\u00a0]/g, " ")} FCFA`;
+  const perMonth = months.map((k) => {
+    const l = inRange.filter((c) => c.month.slice(0, 7) === k);
+    const payers = new Set(l.map((c) => c.member_id)).size;
+    return { k, payers, total: sum(l.map((c) => c.amount)), rate: pct(payers, pool.length), unpaid: pool.length - payers };
+  });
+  const total = sum(inRange.map((c) => c.amount));
+  const lastKey = months[months.length - 1];
+  const last = perMonth[perMonth.length - 1];
+  const byMember = new Map<string, Map<string, number>>();
+  inRange.forEach((c) => {
+    if (!byMember.has(c.member_id)) byMember.set(c.member_id, new Map());
+    byMember.get(c.member_id)!.set(c.month.slice(0, 7), (byMember.get(c.member_id)!.get(c.month.slice(0, 7)) || 0) + c.amount);
+  });
+  const avgRate = perMonth.length ? Math.round(sum(perMonth.map((x) => x.rate)) / perMonth.length) : 0;
+  const bestM = perMonth.length ? [...perMonth].sort((a, b) => b.total - a.total)[0] : null;
+  const worstM = perMonth.length > 1 ? [...perMonth].sort((a, b) => a.total - b.total)[0] : null;
+  const never = pool.filter((m) => !byMember.has(m.id));
+  const upToDate = pool.filter((m) => byMember.get(m.id)?.has(lastKey));
+  const unpaidNow = pool.filter((m) => !byMember.get(m.id)?.has(lastKey));
+
+  const summary: RSheet = {
+    name: "Résumé", title: "Résumé des cotisations", kv: true, head: ["Indicateur", "Valeur"],
+    rows: [
+      ["Période", months.length ? `${monthLabel(months[0])} à ${monthLabel(lastKey)}` : ""],
+      ["Membres actifs pris en compte", pool.length], ["Mois couverts", months.length],
+      ["Total encaissé (FCFA)", total], ["Nombre de paiements", inRange.length],
+      ["Moyenne encaissée par mois (FCFA)", months.length ? Math.round(total / months.length) : 0],
+      ["Taux de paiement moyen (%)", avgRate],
+      [`Membres à jour en ${monthLabel(lastKey)}`, upToDate.length], [`Membres à relancer pour ${monthLabel(lastKey)}`, unpaidNow.length],
+      ["Membres n'ayant jamais payé sur la période", never.length],
+      ["Meilleur mois", bestM ? `${monthLabel(bestM.k)} : ${money(bestM.total)} (${bestM.rate} %)` : ""],
+      ["Mois le plus faible", worstM ? `${monthLabel(worstM.k)} : ${money(worstM.total)} (${worstM.rate} %)` : ""],
+    ],
+  };
+  const monthSheet: RSheet = {
+    name: "Par mois", title: "Encaissements par mois", head: ["Mois", "Membres ayant payé", "Non payés", "Taux de paiement (%)", "Montant encaissé (FCFA)"],
+    rows: perMonth.map((x) => [monthLabel(x.k), x.payers, x.unpaid, x.rate, x.total]),
+    totals: ["TOTAL", sum(perMonth.map((x) => x.payers)), "", avgRate, total],
+  };
+  const short = (k: string) => { const [y, m] = k.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month: "short" }).replace(".", "") + " " + String(y).slice(2); };
+  const memberRows = pool
+    .map((m) => {
+      const mm = byMember.get(m.id) || new Map<string, number>();
+      return { m, mm, cells: months.map((k) => (mm.has(k) ? mm.get(k)! : "")), n: mm.size, tot: sum([...mm.values()]) };
+    })
+    .sort((a, b) => a.n - b.n || fullName(a.m).localeCompare(fullName(b.m), "fr"));
+  const memberSheet: RSheet = {
+    name: "Par membre", title: "État de chaque membre, mois par mois (FCFA)", pdf: months.length <= 12,
+    note: months.length > 12 ? "Trop de mois pour le PDF : voir l'export Excel." : undefined,
+    head: ["Membre", "Téléphone", ...months.map(short), "Mois payés", "Total (FCFA)"],
+    rows: memberRows.map((r) => [fullName(r.m), r.m.phone || "", ...r.cells, r.n, r.tot]),
+    totals: ["TOTAL", "", ...months.map((_, i) => sum(memberRows.map((r) => Number(r.cells[i]) || 0))), sum(memberRows.map((r) => r.n)), total],
+  };
+  const remindSheet: RSheet = {
+    name: "À relancer", title: `Membres n'ayant pas payé ${monthLabel(lastKey)}`, head: ["Membre", "Téléphone", "Mois payés sur la période", "Dernier paiement"],
+    rows: unpaidNow.map((m) => {
+      const mm = byMember.get(m.id);
+      const lastPaid = mm ? [...mm.keys()].sort().pop() : undefined;
+      return [fullName(m), m.phone || "", mm?.size || 0, lastPaid ? monthLabel(lastPaid) : "jamais"] as Cell[];
+    }).sort((a, b) => Number(a[2]) - Number(b[2])),
+  };
+  const detailSheet: RSheet = {
+    name: "Détail des paiements", title: "Détail de chaque paiement", pdf: false, head: ["Membre", "Mois", "Montant (FCFA)", "Date", "N° reçu", "Validé par"],
+    rows: inRange.map((c) => {
+      const m = pool.find((x) => x.id === c.member_id);
+      return [m ? fullName(m) : "?", monthLabel(c.month.slice(0, 7)), c.amount, D(c.paid_at), c.receipt_no || "", c.validated_by || ""] as Cell[];
+    }).sort((a, b) => String(a[0]).localeCompare(String(b[0]), "fr")),
+  };
+
+  const insights: string[] = [];
+  if (!d.contributions?.length) insights.push("Aucune cotisation n'est enregistrée pour le moment (ou la table des cotisations n'est pas encore installée).");
+  else {
+    insights.push(`${money(total)} ont été encaissés sur ${months.length} mois, soit ${inRange.length} paiement(s).`);
+    insights.push(`En ${monthLabel(lastKey)}, ${upToDate.length} membre(s) sur ${pool.length} sont à jour (${last ? last.rate : 0} %).`);
+    if (bestM) insights.push(`Meilleur mois : ${monthLabel(bestM.k)} avec ${money(bestM.total)} (${bestM.rate} % des membres).`);
+    if (worstM && worstM.k !== bestM?.k) insights.push(`Mois le plus faible : ${monthLabel(worstM.k)} avec ${money(worstM.total)} (${worstM.rate} %).`);
+    if (never.length) insights.push(`${never.length} membre(s) n'ont encore jamais payé sur la période.`);
+    if (unpaidNow.length) insights.push(`${unpaidNow.length} membre(s) sont à relancer pour ${monthLabel(lastKey)}.`);
+  }
+  const charts: RChart[] = perMonth.length > 1 ? [
+    { title: "Montant encaissé par mois", kind: "bar", unit: "F", items: perMonth.map((x) => ({ label: short(x.k), value: x.total })) },
+    { title: "Taux de paiement par mois", kind: "bar", unit: "%", items: perMonth.map((x) => ({ label: short(x.k), value: x.rate })) },
+  ] : [];
+  const kpis: [string, string][] = [
+    ["Membres actifs", String(pool.length)], ["Total encaissé", money(total)], ["Mois couverts", String(months.length)],
+    ["Taux moyen", `${avgRate} %`], [`À jour (${short(lastKey)})`, String(upToDate.length)], ["À relancer", String(unpaidNow.length)],
+    ["Jamais payé", String(never.length)], ["Paiements", String(inRange.length)],
+  ];
+  const slug = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const title = "Rapport des cotisations";
+  return {
+    id: "cotisations", title, file: `moustarchidine-junior-${slug(title)}-${new Date().toISOString().slice(0, 10)}`,
+    sheets: [summary, monthSheet, remindSheet, memberSheet, detailSheet], kpis,
+    filters: [`Période : ${months.length ? `${monthLabel(months[0])} à ${monthLabel(lastKey)}` : "—"}`, "Membres : actifs uniquement", ...(o.memberFilter ? ["Filtre membres appliqué"] : [])],
+    insights, charts,
+  };
+}
+
+/* ============================================================
+   Rapports financiers dérivés des cotisations
+   ============================================================ */
+const METHOD_LABEL: Record<string, string> = { wave: "Wave", cash: "Espèces", orange_money: "Orange Money" };
+const methodLabel = (m?: string | null) => METHOD_LABEL[m || "wave"] || String(m);
+const slugOf = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const withTitle = (r: Report, id: ReportKind, title: string, sheets: RSheet[]): Report => ({
+  ...r, id, title, sheets, file: `moustarchidine-junior-${slugOf(title)}-${new Date().toISOString().slice(0, 10)}`,
+});
+
+function paymentsSheet(d: ExportData, o: Options, name = "Paiements"): RSheet {
+  const byId = new Map(d.members.map((m) => [m.id, m]));
+  const list = (d.contributions ?? [])
+    .filter((c) => (!o.method || (c.method || "wave") === o.method))
+    .filter((c) => (!o.from || c.paid_at.slice(0, 10) >= o.from) && (!o.to || c.paid_at.slice(0, 10) <= o.to))
+    .filter((c) => { const m = byId.get(c.member_id); return !!m && (!o.memberFilter || o.memberFilter(m)); })
+    .sort((a, b) => b.paid_at.localeCompare(a.paid_at));
+  return {
+    name, title: "Paiements validés", pdf: list.length <= 400,
+    head: ["Date", "Membre", "Téléphone", "Période", "Montant (FCFA)", "Moyen", "N° de reçu", "Statut", "Validé par"],
+    rows: list.map((c) => {
+      const m = byId.get(c.member_id)!;
+      return [new Date(c.paid_at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }), fullName(m), m.phone || "", monthLabel(c.month.slice(0, 7)),
+        c.amount, methodLabel(c.method), c.receipt_no || "", "VALIDÉ", c.validated_by || ""] as Cell[];
+    }),
+    totals: ["TOTAL", "", "", "", sum(list.map((c) => c.amount)), "", "", "", ""],
+  };
+}
+
+function methodSheet(d: ExportData, o: Options): RSheet {
+  const list = (d.contributions ?? []).filter((c) => (!o.from || c.paid_at.slice(0, 10) >= o.from) && (!o.to || c.paid_at.slice(0, 10) <= o.to));
+  const groups = new Map<string, { n: number; t: number }>();
+  list.forEach((c) => { const k = methodLabel(c.method); const g = groups.get(k) ?? { n: 0, t: 0 }; g.n++; g.t += c.amount; groups.set(k, g); });
+  const total = sum(list.map((c) => c.amount));
+  return {
+    name: "Répartition", title: "Répartition des recettes par moyen de paiement", head: ["Moyen de paiement", "Paiements", "Montant (FCFA)", "Part (%)"],
+    rows: [...groups.entries()].map(([k, g]) => [k, g.n, g.t, pct(g.t, total)] as Cell[]),
+    totals: ["TOTAL", list.length, total, total ? 100 : 0],
+  };
+}
+
+function buildFinancialKind(kind: "financier" | "paiements" | "impayes", d: ExportData, o: Options): Report {
+  const base = buildCotisationsReport(d, o);
+  const find = (n: string) => base.sheets.find((x) => x.name === n)!;
+  const extra = o.method ? [`Moyen de paiement : ${methodLabel(o.method)}`] : [];
+  const r: Report =
+    kind === "financier" ? withTitle(base, "financier", "Rapport financier", [find("Résumé"), find("Par mois"), methodSheet(d, o), find("Par membre"), paymentsSheet(d, o, "Historique")])
+    : kind === "paiements" ? withTitle(base, "paiements", "Rapport des paiements", [paymentsSheet(d, o), { ...find("À relancer"), name: "Retards", title: `Retards de paiement : ${find("À relancer").title}` }])
+    : withTitle(base, "impayes", "Cotisations impayées", [find("Résumé"), find("À relancer")]);
+  return { ...r, filters: [...r.filters, ...extra] };
+}
+
+function buildPeriodic(kind: "mensuel" | "annuel", d: ExportData, o: Options): Report {
+  const ref = o.from ? new Date(o.from + "T12:00:00") : new Date();
+  const iso = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  const y = ref.getFullYear(), m = ref.getMonth();
+  const from = kind === "mensuel" ? iso(new Date(y, m, 1)) : iso(new Date(y, 0, 1));
+  const to = kind === "mensuel" ? iso(new Date(y, m + 1, 0)) : iso(new Date(y, 11, 31));
+  const o2: Options = { ...o, from, to };
+  const att = buildReport("synthese", d, o2);
+  const cot = buildCotisationsReport(d, o2);
+  const keepAtt = att.sheets.filter((x) => ["Points clés", "Chiffres clés", "Par type", "Par mois", "Par activité"].includes(x.name));
+  const keepCot = cot.sheets.filter((x) => ["Résumé", "Par mois", "À relancer"].includes(x.name))
+    .map((x) => ({ ...x, name: `Cotis. ${x.name}`.slice(0, 31) }));
+  const label = kind === "mensuel" ? monthLabel(from.slice(0, 7)) : String(y);
+  const title = kind === "mensuel" ? `Rapport mensuel ${label}` : `Rapport annuel ${label}`;
+  return {
+    id: kind, title, file: `moustarchidine-junior-${slugOf(title)}-${new Date().toISOString().slice(0, 10)}`,
+    sheets: [...keepAtt, ...keepCot],
+    kpis: [...att.kpis.slice(0, 5), ...cot.kpis.filter(([k]) => ["Total encaissé", "Taux moyen", "À relancer"].includes(k))],
+    filters: [`Période : ${label}`, "Membres : actifs uniquement"],
+    insights: [...att.insights, ...cot.insights], charts: [...att.charts, ...cot.charts],
+  };
+}
+
 export function buildReport(kind: ReportKind, d: ExportData, opts: Options): Report {
+  if (kind === "cotisations") return buildCotisationsReport(d, opts);
+  if (kind === "financier" || kind === "paiements" || kind === "impayes") return buildFinancialKind(kind, d, opts);
+  if (kind === "mensuel" || kind === "annuel") return buildPeriodic(kind, d, opts);
+  if (kind === "inactifs") {
+    const gone = d.members.filter((m) => m.status !== "active" && (!opts.memberFilter || opts.memberFilter(m)));
+    const sh = sheetMemberInfo(gone);
+    return {
+      id: "inactifs", title: "Membres inactifs", file: `moustarchidine-junior-membres-inactifs-${new Date().toISOString().slice(0, 10)}`,
+      sheets: [sh], kpis: [["Membres inactifs", String(gone.length)]], filters: ["Membres : anciens membres (inactifs)"], insights: [], charts: [],
+    };
+  }
   const o: Options = { ...opts, includeInactive: kind === "members" ? true : opts.includeInactive };
   const { pool, acts } = compute(d, o);
   const held = acts.filter((a) => a.marked);
@@ -734,6 +958,10 @@ export function buildReport(kind: ReportKind, d: ExportData, opts: Options): Rep
     // Dossier simple : points clés, chiffres clés, puis par type / mois / jour / activité, puis chaque membre
     add(insightSheet, lean, sheetTypes(acts), sheetMonthly(acts), sheetWeekday(acts), sheetByActivity(acts));
     add(sheetMemberSimple(stats), byType ? { ...byType, pdf: false } : null, sheetMemberByMonth(pool, acts), sheetMemberByWeekday(pool, acts), sheetHighlights(stats));
+  } else if (kind === "assiduite") {
+    title = "Assiduité des membres";
+    reportCharts = charts.filter((c) => c.title.includes("membres") || c.title.includes("par mois"));
+    add(sheetRanking(stats), sheetMonthly(acts), sheetHighlights(stats), sheetMemberByMonth(pool, acts));
   } else if (kind === "stats") {
     title = "Statistiques et analyses";
     add(summary, insightSheet, sheetTypes(acts), sheetMonthly(acts), sheetWeekday(acts), ...profiles, sheetRanking(stats), sheetHighlights(stats), byType);
@@ -762,6 +990,7 @@ export function buildReport(kind: ReportKind, d: ExportData, opts: Options): Rep
     `Type : ${o.type || "tous les types"}`,
     kind === "members" ? "Membres : selon les filtres choisis" : o.includeInactive ? "Membres : actifs et anciens" : "Membres : actifs uniquement",
     ...(o.memberFilter && kind !== "members" ? ["Filtre membres appliqué"] : []),
+    ...(kind === "assiduite" ? ["Taux individuel = présences ÷ activités tenues (appel fait) × 100 ; les excusés sont comptés à part des absences non justifiées"] : []),
   ];
   const slug = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return {

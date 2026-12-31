@@ -1,13 +1,14 @@
 import { FormEvent, useCallback, useMemo, useState } from "react";
-import { MessageCircle, Search } from "lucide-react";
+import { FileDown, MessageCircle, Search } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import { COTISATION_MONTANT } from "../lib/cotisation";
+import { downloadReceiptPdf } from "../lib/receipt";
 
 type Row = {
   id: string; first_name: string; last_name: string; phone: string | null;
   paid: boolean; paid_at: string | null; receipt_no: string | null; validated_by: string | null;
-  declared?: boolean; declared_at?: string | null;
+  declared?: boolean; declared_at?: string | null; rejected?: boolean; amount?: number | null;
 };
 
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -41,6 +42,9 @@ export default function PaymentValidation() {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [optId, setOptId] = useState("");              // ligne dont les options (plusieurs mois / montant) sont ouvertes
+  const [optMonths, setOptMonths] = useState(1);
+  const [optAmount, setOptAmount] = useState(COTISATION_MONTANT);
 
   const fetchList = useCallback(async (mo: string): Promise<boolean> => {
     const { data, error: err } = await supabase.rpc("pay_list", { p_password: password, p_month: mo });
@@ -70,34 +74,56 @@ export default function PaymentValidation() {
     await fetchList(mo);
   }
 
-  const receiptHref = (r: Row, receiptNo: string, paidAt: string) => {
+  const rangeLabel = (months: string[]) =>
+    months.length === 1 ? monthLabel(months[0]).toLowerCase() : `${monthLabel(months[0]).toLowerCase()} à ${monthLabel(months[months.length - 1]).toLowerCase()}`;
+
+  const receiptHref = (r: Row, receiptNo: string, paidAt: string, months: string[] = [month], perMonth = r.amount || COTISATION_MONTANT) => {
     const n = waNumber(r.phone);
     if (!n) return null;
     const text =
-      `Reçu de paiement N° ${receiptNo}\n\nBonjour ${r.first_name}, nous confirmons la réception de ta cotisation de ${monthLabel(month).toLowerCase()} : ${COTISATION_MONTANT} FCFA (Wave).\n` +
+      `Reçu de paiement N° ${receiptNo}\n\nBonjour ${r.first_name}, nous confirmons la réception de ta cotisation (${rangeLabel(months)}) : ${(perMonth * months.length).toLocaleString("fr-FR")} FCFA (Wave).\n` +
       `Date : ${new Date(paidAt).toLocaleDateString("fr-FR")}\nValidé par : ${name.trim()}\n\nBarakallahu fik 🤲\nMoustarchidine Junior · Conseil UGB`;
     return `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
   };
 
-  async function setPaid(r: Row, paid: boolean) {
+  const pdf = (r: Row, receiptNo: string, paidAt: string, months: string[] = [month], perMonth = r.amount || COTISATION_MONTANT, validator = r.validated_by || name.trim()) =>
+    downloadReceiptPdf({ receiptNo, memberName: `${r.first_name} ${r.last_name}`, phone: r.phone, months, amountPerMonth: perMonth, paidAt, validator });
+
+  async function setPaid(r: Row, paid: boolean, months = 1, amount = COTISATION_MONTANT) {
     if (busyId) return;
     if (!paid && !confirm(`Annuler le paiement de ${r.first_name} ${r.last_name} pour ${monthLabel(month)} ?`)) return;
     setBusyId(r.id);
     setError("");
     // On ouvre l'onglet WhatsApp tout de suite après une validation (sinon le navigateur peut le bloquer)
     const tab = paid && waNumber(r.phone) ? window.open("about:blank", "_blank") : null;
-    const { data, error: err } = await supabase.rpc("pay_set", { p_password: password, p_validator: name.trim(), p_member: r.id, p_month: month, p_paid: paid });
+    const simple = months === 1 && amount === COTISATION_MONTANT;
+    const { data, error: err } = !paid || simple
+      ? await supabase.rpc("pay_set", { p_password: password, p_validator: name.trim(), p_member: r.id, p_month: month, p_paid: paid })
+      : await supabase.rpc("pay_set_multi", { p_password: password, p_validator: name.trim(), p_member: r.id, p_month: month, p_months: months, p_amount: amount });
     setBusyId("");
-    const res = data as { ok: boolean; message?: string; receipt_no?: string; paid_at?: string } | null;
+    const res = data as { ok: boolean; message?: string; receipt_no?: string; paid_at?: string; months?: string[]; amount?: number } | null;
     if (err || !res?.ok) {
       tab?.close();
-      setError(res?.message || "Action impossible. Réessaie.");
+      setError(res?.message || (err && /function|schema cache/i.test(err.message) ? "Lance de nouveau paiements_validation.sql dans Supabase." : "Action impossible. Réessaie."));
       return;
     }
+    setOptId("");
     if (tab && res.receipt_no && res.paid_at) {
-      const href = receiptHref(r, res.receipt_no, res.paid_at);
+      const href = receiptHref(r, res.receipt_no, res.paid_at, res.months || [month], res.amount || amount);
       if (href) tab.location.href = href; else tab.close();
     }
+    await fetchList(month);
+  }
+
+  async function reject(r: Row) {
+    if (busyId) return;
+    if (!confirm(`Refuser la déclaration de ${r.first_name} ${r.last_name} ? Il verra que son paiement n'a pas été retrouvé.`)) return;
+    setBusyId(r.id);
+    setError("");
+    const { data, error: err } = await supabase.rpc("pay_reject", { p_password: password, p_validator: name.trim(), p_member: r.id, p_month: month });
+    setBusyId("");
+    const res = data as { ok: boolean; message?: string } | null;
+    if (err || !res?.ok) { setError(res?.message || "Action impossible. Réessaie."); return; }
     await fetchList(month);
   }
 
@@ -165,11 +191,11 @@ export default function PaymentValidation() {
             {shown.map((r) => {
               const href = r.paid && r.receipt_no && r.paid_at ? receiptHref(r, r.receipt_no, r.paid_at) : null;
               return (
-                <div key={r.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 8px", borderTop: "1px solid var(--line)", opacity: busyId === r.id ? 0.6 : 1, background: r.declared ? "#fffaeb" : undefined }}>
+                <div key={r.id} style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "10px 8px", borderTop: "1px solid var(--line)", opacity: busyId === r.id ? 0.6 : 1, background: r.declared ? "#fffaeb" : undefined }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700 }}>{r.first_name} {r.last_name}</div>
                     <div className="muted" style={{ fontSize: 13 }}>
-                      {r.paid ? `✔ ${r.receipt_no || "Payé"}${r.validated_by ? ` · validé par ${r.validated_by}` : ""}` : r.declared ? `💬 A déclaré avoir payé${r.declared_at ? ` le ${new Date(r.declared_at).toLocaleDateString("fr-FR")}` : ""}` : "Pas encore validé"}
+                      {r.paid ? `✔ ${r.receipt_no || "Payé"}${r.amount && r.amount !== COTISATION_MONTANT ? ` · ${r.amount} F` : ""}${r.validated_by ? ` · validé par ${r.validated_by}` : ""}` : r.rejected ? "❌ Déclaration refusée" : r.declared ? `💬 A déclaré avoir payé${r.declared_at ? ` le ${new Date(r.declared_at).toLocaleDateString("fr-FR")}` : ""}` : "Pas encore validé"}
                       {r.phone ? ` · ${r.phone}` : " · pas de numéro"}
                     </div>
                   </div>
@@ -179,10 +205,35 @@ export default function PaymentValidation() {
                         <MessageCircle size={15} /> Reçu
                       </a>
                     )}
+                    {r.paid && r.receipt_no && r.paid_at && (
+                      <button type="button" className="secondary" title="Télécharger le reçu en PDF" onClick={() => void pdf(r, r.receipt_no!, r.paid_at!)}>
+                        <FileDown size={15} /> PDF
+                      </button>
+                    )}
+                    {r.declared && (
+                      <button type="button" className="secondary" disabled={!!busyId} onClick={() => void reject(r)}>Refuser</button>
+                    )}
+                    {!r.paid && (
+                      <button type="button" className="secondary" title="Plusieurs mois ou autre montant" onClick={() => { setOptId(optId === r.id ? "" : r.id); setOptMonths(1); setOptAmount(COTISATION_MONTANT); }}>⋯</button>
+                    )}
                     <button type="button" className={r.paid ? "secondary" : "primary"} disabled={!!busyId} onClick={() => void setPaid(r, !r.paid)}>
                       {r.paid ? "Annuler" : r.declared ? "Vérifier et valider" : "Valider"}
                     </button>
                   </div>
+                  {optId === r.id && !r.paid && (
+                    <div style={{ flexBasis: "100%", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", padding: "10px", background: "#faf6f4", borderRadius: 10 }}>
+                      <label style={{ margin: 0 }}>Nombre de mois
+                        <input type="number" min={1} max={12} value={optMonths} onChange={(e) => setOptMonths(Math.max(1, Math.min(12, Number(e.target.value) || 1)))} style={{ width: 90 }} />
+                      </label>
+                      <label style={{ margin: 0 }}>Montant par mois (FCFA)
+                        <input type="number" min={50} step={50} value={optAmount} onChange={(e) => setOptAmount(Number(e.target.value) || 0)} style={{ width: 130 }} />
+                      </label>
+                      <button type="button" className="primary" disabled={!!busyId || optAmount < 50} onClick={() => void setPaid(r, true, optMonths, optAmount)}>
+                        Valider {optMonths} mois · {(optMonths * optAmount).toLocaleString("fr-FR")} F
+                      </button>
+                      <span className="muted" style={{ fontSize: 12.5, flexBasis: "100%" }}>À partir de {monthLabel(month)}. Un seul reçu pour l'ensemble.</span>
+                    </div>
+                  )}
                 </div>
               );
             })}

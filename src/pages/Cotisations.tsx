@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Copy, MessageCircle, Search } from "lucide-react";
+import { Check, XCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, FileDown, FileSpreadsheet, Link2, MessageCircle, Percent, Search, Send, ShieldCheck, Wallet } from "lucide-react";
+import * as XLSX from "xlsx";
+import { downloadPdf } from "../lib/report";
 import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
+import Avatar from "../components/Avatar";
 import { siteUrl } from "../lib/site";
 import { COTISATION_MONTANT, WAVE_LIEN, WAVE_MARCHAND, WAVE_NUMERO } from "../lib/cotisation";
 
 type M = { id: string; first_name: string; last_name: string; phone: string | null };
-type Paid = { id: string; member_id: string; paid_at: string };
+type Paid = { id: string; member_id: string; paid_at: string; amount: number };
 
 const STORAGE_KEY = "mj_cotisation_message";
 const DEFAULT_MESSAGE =
@@ -52,7 +55,7 @@ export default function Cotisations() {
     setError("");
     const [mem, con] = await Promise.all([
       supabase.from("members").select("id,first_name,last_name,phone").eq("status", "active").order("last_name").order("first_name"),
-      supabase.from("contributions").select("id,member_id,paid_at").eq("month", `${month}-01`),
+      supabase.from("contributions").select("id,member_id,paid_at,amount").eq("month", `${month}-01`),
     ]);
     if (mem.error) { setError(mem.error.message); return; }
     if (con.error) {
@@ -61,7 +64,7 @@ export default function Cotisations() {
         : con.error.message);
       return;
     }
-    const dec = await supabase.from("payment_declarations").select("member_id").eq("month", `${month}-01`);
+    const dec = await supabase.from("payment_declarations").select("member_id").eq("status", "pending").eq("month", `${month}-01`);
     setDeclared(new Set(((dec.data as { member_id: string }[]) || []).map((x) => x.member_id)));
     setMembers((mem.data as M[]) || []);
     setPaid((con.data as Paid[]) || []);
@@ -84,20 +87,39 @@ export default function Cotisations() {
 
   const nPaid = members.filter((m) => paidMap.has(m.id)).length;
   const nUnpaid = members.length - nPaid;
+  const collected = paid.reduce((t, p) => t + (p.amount || 0), 0);
   const rate = members.length ? Math.round((nPaid / members.length) * 100) : 0;
 
-  async function togglePaid(m: M) {
-    if (busyId) return;
-    const existing = paidMap.get(m.id);
-    if (existing && !confirm(`Annuler le paiement de ${m.first_name} ${m.last_name} pour ${monthLabel(month)} ?`)) return;
+  async function act(m: M, fn: "staff_confirm_payment" | "staff_reject_payment" | "staff_cancel_payment", okMsg: string) {
     setBusyId(m.id);
     setError("");
-    const res = existing
-      ? await supabase.from("contributions").delete().eq("id", existing.id)
-      : await supabase.from("contributions").insert({ member_id: m.id, month: `${month}-01`, amount: COTISATION_MONTANT, method: "wave" });
+    const { data, error: err } = await supabase.rpc(fn, { p_member: m.id, p_month: month });
     setBusyId("");
-    if (res.error) { setError(res.error.message); return; }
+    const r = data as { ok?: boolean; message?: string; receipt_no?: string } | null;
+    if (err || !r?.ok) {
+      setError(r?.message || (err && /function|schema cache|does not exist/i.test(err.message) ? "Action non activée : lance paiements_controle.sql dans Supabase." : err?.message) || "Action impossible.");
+      return;
+    }
+    setNote(r.receipt_no ? `${okMsg} Reçu N° ${r.receipt_no}` : okMsg);
+    setTimeout(() => setNote(""), 3500);
     await load();
+  }
+
+  function confirmPayment(m: M, declaredByMember: boolean) {
+    if (busyId) return;
+    const who = `${m.first_name} ${m.last_name}`;
+    const q = declaredByMember
+      ? `${who} dit avoir payé ${fmtMoney(COTISATION_MONTANT)} FCFA pour ${monthLabel(month)}.\n\nAs-tu retrouvé ce paiement dans ton application Wave ?\nConfirmer le paiement ?`
+      : `${who} n'a pas déclaré de paiement.\n\nAs-tu retrouvé son paiement de ${fmtMoney(COTISATION_MONTANT)} FCFA dans Wave ?\nConfirmer le paiement de ${monthLabel(month)} ?`;
+    if (confirm(q)) void act(m, "staff_confirm_payment", "Paiement confirmé ✔");
+  }
+  function rejectPayment(m: M) {
+    if (busyId) return;
+    if (confirm(`Refuser la déclaration de ${m.first_name} ${m.last_name} ?\nIl verra que son paiement n'a pas été retrouvé et pourra réessayer.`)) void act(m, "staff_reject_payment", "Déclaration refusée");
+  }
+  function cancelPayment(m: M) {
+    if (busyId) return;
+    if (confirm(`Annuler le paiement de ${m.first_name} ${m.last_name} pour ${monthLabel(month)} ?\nL'annulation sera inscrite au journal.`)) void act(m, "staff_cancel_payment", "Paiement annulé");
   }
 
   const fill = (m: M) =>
@@ -126,12 +148,64 @@ export default function Cotisations() {
     setTimeout(() => setNote(""), 2500);
   }
 
+  // Export Excel : une ligne par membre, une colonne par mois de l'année du mois affiché
+  async function exportYear(kind: "xlsx" | "pdf") {
+    const year = Number(month.slice(0, 4));
+    const { data, error: err } = await supabase
+      .from("contributions")
+      .select("member_id,month,amount,paid_at,receipt_no,validated_by")
+      .gte("month", `${year}-01-01`)
+      .lte("month", `${year}-12-01`);
+    if (err) { setError(err.message); return; }
+    const rows = (data || []) as { member_id: string; month: string; amount: number; paid_at: string; receipt_no: string | null; validated_by: string | null }[];
+    const byMember = new Map<string, Map<number, number>>();
+    rows.forEach((r) => {
+      const mi = Number(r.month.slice(5, 7)) - 1;
+      if (!byMember.has(r.member_id)) byMember.set(r.member_id, new Map());
+      byMember.get(r.member_id)!.set(mi, r.amount);
+    });
+    const names = ["Janv.", "Févr.", "Mars", "Avril", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
+    const head = ["Nom", "Prénom", "Téléphone", ...names, "Mois payés", "Total (FCFA)"];
+    const grid = members.map((m) => {
+      const mm = byMember.get(m.id) || new Map<number, number>();
+      const cells = names.map((_, i) => (mm.has(i) ? mm.get(i)! : ""));
+      const total = [...mm.values()].reduce((a, b) => a + b, 0);
+      return [m.last_name, m.first_name, m.phone || "", ...cells, mm.size, total];
+    });
+    const totals = ["TOTAL", "", "", ...names.map((_, i) => grid.reduce((t, r) => t + (Number(r[3 + i]) || 0), 0)), grid.reduce((t, r) => t + Number(r[15]), 0), grid.reduce((t, r) => t + Number(r[16]), 0)];
+    const detail = [["Nom", "Prénom", "Mois", "Montant", "Date", "N° reçu", "Validé par"],
+      ...rows.map((r) => {
+        const m = members.find((x) => x.id === r.member_id);
+        return [m?.last_name || "?", m?.first_name || "", r.month.slice(0, 7), r.amount, new Date(r.paid_at).toLocaleDateString("fr-FR"), r.receipt_no || "", r.validated_by || ""];
+      }).sort((a, b) => String(a[0]).localeCompare(String(b[0]), "fr") || String(a[2]).localeCompare(String(b[2]))),
+    ];
+    if (kind === "pdf") {
+      downloadPdf(`Cotisations-${year}`, `Cotisations ${year}`, [
+        { name: `Cotisations ${year} (FCFA par mois)`, head, rows: [...grid, totals] as (string | number)[][] },
+        { name: "Détail des paiements", head: detail[0] as string[], rows: detail.slice(1) as (string | number)[][] },
+      ]);
+      return;
+    }
+    const wb = XLSX.utils.book_new();
+    const ws1 = XLSX.utils.aoa_to_sheet([head, ...grid, totals]);
+    ws1["!cols"] = [{ wch: 20 }, { wch: 18 }, { wch: 15 }, ...names.map(() => ({ wch: 7 })), { wch: 11 }, { wch: 13 }];
+    XLSX.utils.book_append_sheet(wb, ws1, `Cotisations ${year}`);
+    const ws2 = XLSX.utils.aoa_to_sheet(detail);
+    ws2["!cols"] = [{ wch: 20 }, { wch: 18 }, { wch: 9 }, { wch: 9 }, { wch: 12 }, { wch: 14 }, { wch: 18 }];
+    XLSX.utils.book_append_sheet(wb, ws2, "Détail des paiements");
+    XLSX.writeFile(wb, `Cotisations-${year}.xlsx`);
+  }
+
   const espaceUrl = `${siteUrl()}/mon-espace`;
   const groupMessage =
     `Salam à tous 🙏\n\nVoici votre ESPACE MEMBRE : vous y voyez vos informations, votre présence (assiduité), vos versements et le lien de paiement de la cotisation (${fmtMoney(COTISATION_MONTANT)} FCFA par mois, via Wave).\n\n👉 ${espaceUrl}\n\n1) Saisissez le numéro de téléphone que vous avez donné au Conseil.\n2) Vous ne figurez pas dans la liste ? Cliquez sur « Je ne figure pas : m'inscrire » et remplissez le formulaire.\n\nBarakallahu fik 🤲`;
 
   const unpaidList = members.filter((m) => !paidMap.has(m.id));
   const unpaidPhones = unpaidList.filter((m) => m.phone).map((m) => m.phone as string);
+
+  const nDeclared = unpaidList.filter((m) => declared.has(m.id)).length;
+  const validUrl = `${siteUrl()}/paiements`;
+  const validMessage = `Salam, voici le lien pour vérifier et valider les paiements des cotisations :\n${validUrl}\n\nLe mot de passe te sera donné séparément. Après avoir vérifié un paiement dans Wave, appuie sur « Valider » : le reçu s'ouvre dans WhatsApp, prêt à envoyer au membre.`;
 
   return (
     <>
@@ -142,76 +216,90 @@ export default function Cotisations() {
 
       {error && <div className="error-box" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
 
-      <div style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 14, marginBottom: 16, background: "var(--brand-tint)" }}>
-        <strong>Espace membre : lien à partager dans le groupe</strong>
-        <p className="muted" style={{ margin: "4px 0 10px", fontSize: 13.5 }}>
-          Chaque membre y entre son numéro de téléphone pour voir ses infos, sa présence, ses versements et payer avec Wave. S'il ne figure pas dans la liste, il peut s'inscrire depuis cette page.
-        </p>
-        <div style={{ wordBreak: "break-all", fontWeight: 600, marginBottom: 10 }}>{espaceUrl}</div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <a className="primary" href={`https://wa.me/?text=${encodeURIComponent(groupMessage)}`} target="_blank" rel="noreferrer" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <MessageCircle size={15} /> Partager dans WhatsApp
-          </a>
-          <button type="button" className="secondary" onClick={() => copy(groupMessage, "Message du groupe")}>Copier le message du groupe</button>
-          <button type="button" className="secondary" onClick={() => copy(espaceUrl, "Lien")}>Copier le lien</button>
-          <a className="secondary" href={espaceUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>Ouvrir l'espace</a>
+      {/* Barre du mois + export */}
+      <div className="cot-bar">
+        <div className="cot-month" role="group" aria-label="Choisir le mois">
+          <button type="button" aria-label="Mois précédent" onClick={() => setMonth(shiftMonth(month, -1))}><ChevronLeft size={18} /></button>
+          <strong>{monthLabel(month)}</strong>
+          <button type="button" aria-label="Mois suivant" onClick={() => setMonth(shiftMonth(month, 1))}><ChevronRight size={18} /></button>
         </div>
-      </div>
-
-      <div style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 14, marginBottom: 16 }}>
-        <strong>Lien pour la personne qui valide les paiements</strong>
-        <p className="muted" style={{ margin: "4px 0 10px", fontSize: 13.5 }}>
-          Protégé par un mot de passe (à lui donner séparément). Elle voit seulement la liste des paiements, valide et envoie le reçu sur WhatsApp.
-        </p>
-        <div style={{ wordBreak: "break-all", fontWeight: 600, marginBottom: 10 }}>{`${siteUrl()}/paiements`}</div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <a className="primary" href={`https://wa.me/?text=${encodeURIComponent(`Salam, voici le lien pour vérifier et valider les paiements des cotisations :\n${siteUrl()}/paiements\n\nLe mot de passe te sera donné séparément. Après avoir vérifié un paiement dans Wave, appuie sur « Valider » : le reçu s'ouvre dans WhatsApp, prêt à envoyer au membre.`)}`} target="_blank" rel="noreferrer" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
-            <MessageCircle size={15} /> Envoyer le lien sur WhatsApp
-          </a>
-          <button type="button" className="secondary" onClick={() => copy(`${siteUrl()}/paiements`, "Lien")}>Copier le lien</button>
-          <a className="secondary" href={`${siteUrl()}/paiements`} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>Ouvrir la page</a>
-        </div>
-      </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
-        <button type="button" className="secondary" onClick={() => setMonth(shiftMonth(month, -1))}>←</button>
-        <strong style={{ minWidth: 160, textAlign: "center" }}>{monthLabel(month)}</strong>
-        <button type="button" className="secondary" onClick={() => setMonth(shiftMonth(month, 1))}>→</button>
         {month !== monthKey(new Date()) && (
-          <button type="button" className="secondary" onClick={() => setMonth(monthKey(new Date()))}>Ce mois-ci</button>
+          <button type="button" className="cot-btn" onClick={() => setMonth(monthKey(new Date()))}>Ce mois-ci</button>
         )}
+        <span style={{ flex: 1 }} />
+        {note && <span className="cot-note cot-toast" role="status"><CheckCircle2 size={17} /> {note}</span>}
+        <button type="button" className="cot-btn cot-btn-green" onClick={() => void exportYear("xlsx")}>
+          <FileSpreadsheet size={16} /> Exporter en Excel ({month.slice(0, 4)})
+        </button>
+        <button type="button" className="cot-btn cot-btn-red" onClick={() => void exportYear("pdf")}>
+          <FileDown size={16} /> Exporter en PDF ({month.slice(0, 4)})
+        </button>
       </div>
 
-      <div className="stats-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
-        <div className="stat-card"><span>Ont payé</span><strong style={{ color: "#18794e" }}>{nPaid}</strong></div>
-        <div className="stat-card"><span>Pas encore payé</span><strong style={{ color: "#b42318" }}>{nUnpaid}</strong></div>
-        <div className="stat-card"><span>Total encaissé</span><strong>{fmtMoney(nPaid * COTISATION_MONTANT)} F</strong></div>
-        <div className="stat-card"><span>Taux de paiement</span><strong>{rate} %</strong></div>
+      {/* Chiffres clés */}
+      <div className="cot-stats">
+        <div className="cot-stat cot-ok"><span className="cot-ico"><CheckCircle2 size={20} /></span><div><small>Ont payé</small><strong>{nPaid}</strong></div></div>
+        <div className="cot-stat cot-bad"><span className="cot-ico"><Clock size={20} /></span><div><small>Pas encore payé</small><strong>{nUnpaid}</strong>{nDeclared > 0 && <em>dont {nDeclared} à vérifier</em>}</div></div>
+        <div className="cot-stat cot-gold"><span className="cot-ico"><Wallet size={20} /></span><div><small>Total encaissé</small><strong>{fmtMoney(collected)} F</strong></div></div>
+        <div className="cot-stat cot-blue"><span className="cot-ico"><Percent size={20} /></span><div><small>Taux de paiement</small><strong>{rate} %</strong></div></div>
+      </div>
+      <div className="cot-progress" aria-hidden="true"><div style={{ width: `${rate}%` }} /></div>
+
+      {/* Liens à partager */}
+      <div className="cot-links">
+        <div className="cot-link-card">
+          <div className="cot-link-head"><Link2 size={18} /><strong>Espace membre</strong></div>
+          <p>Lien public à partager dans le groupe. Les membres voient leurs infos, présences, versements et paient avec Wave.</p>
+          <code>{espaceUrl}</code>
+          <div className="cot-actions">
+            <a className="cot-btn cot-btn-wa" href={`https://wa.me/?text=${encodeURIComponent(groupMessage)}`} target="_blank" rel="noreferrer"><Send size={17} /> Partager sur WhatsApp</a>
+            <button type="button" className="cot-btn" onClick={() => copy(groupMessage, "Message du groupe")}><Copy size={15} /> Copier le message</button>
+            <button type="button" className="cot-btn" onClick={() => copy(espaceUrl, "Lien")}><Copy size={15} /> Copier le lien</button>
+            <a className="cot-btn" href={espaceUrl} target="_blank" rel="noreferrer"><ExternalLink size={17} /> Ouvrir</a>
+          </div>
+        </div>
+
+        <div className="cot-link-card">
+          <div className="cot-link-head"><ShieldCheck size={18} /><strong>Validation des paiements</strong></div>
+          <p>Lien protégé par mot de passe (à donner séparément) pour la personne qui vérifie, valide et envoie les reçus.</p>
+          <code>{validUrl}</code>
+          <div className="cot-actions">
+            <a className="cot-btn cot-btn-wa" href={`https://wa.me/?text=${encodeURIComponent(validMessage)}`} target="_blank" rel="noreferrer"><Send size={17} /> Envoyer sur WhatsApp</a>
+            <button type="button" className="cot-btn" onClick={() => copy(validUrl, "Lien")}><Copy size={15} /> Copier le lien</button>
+            <a className="cot-btn" href={validUrl} target="_blank" rel="noreferrer"><ExternalLink size={17} /> Ouvrir</a>
+          </div>
+        </div>
       </div>
 
-      <div style={{ border: "1px solid var(--line)", borderRadius: 14, padding: 14, marginBottom: 16 }}>
-        <p className="muted" style={{ margin: "0 0 8px", fontSize: 13.5 }}>
-          Les paiements Wave ne sont pas détectés automatiquement : quand tu vois un paiement dans ton application Wave, appuie sur « Marquer payé » pour le membre. Les relances partent depuis le bouton WhatsApp.
+      {/* Message de relance */}
+      <details className="cot-details">
+        <summary>Message de relance WhatsApp <span>(modifiable)</span></summary>
+        <p className="muted" style={{ margin: "8px 0", fontSize: 13.5 }}>
+          Les paiements Wave ne sont pas détectés automatiquement : quand tu vois un paiement dans ton application Wave, appuie sur « Marquer payé » pour le membre.
         </p>
         <label style={{ display: "block" }}>
-          Message de relance <span className="muted">({"{prenom} {mois} {montant} {lien} {numero} {marchand} {espace}"})</span>
-          <textarea rows={7} value={template} onChange={(e) => saveTemplate(e.target.value)} style={{ width: "100%" }} />
+          <span className="muted" style={{ fontSize: 12.5 }}>{"{prenom} {mois} {montant} {lien} {numero} {marchand} {espace}"}</span>
+          <textarea rows={8} value={template} onChange={(e) => saveTemplate(e.target.value)} style={{ width: "100%" }} />
         </label>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-          <button type="button" className="secondary" onClick={() => saveTemplate(DEFAULT_MESSAGE)}>Message d'origine</button>
-          <button type="button" className="secondary" disabled={!unpaidPhones.length} onClick={() => copy(unpaidPhones.join(", "), "Numéros")}>
+        <div className="cot-actions" style={{ marginTop: 8 }}>
+          <button type="button" className="cot-btn" onClick={() => saveTemplate(DEFAULT_MESSAGE)}>Message d'origine</button>
+          <button type="button" className="cot-btn" disabled={!unpaidPhones.length} onClick={() => copy(unpaidPhones.join(", "), "Numéros")}>
             <Copy size={15} /> Copier les numéros des non-payeurs ({unpaidPhones.length})
           </button>
-          <button type="button" className="secondary" onClick={() => copy(WAVE_LIEN, "Lien Wave")}>Copier le lien Wave</button>
-          {note && <span className="muted" style={{ alignSelf: "center" }}>{note}</span>}
+          <button type="button" className="cot-btn" onClick={() => copy(WAVE_LIEN, "Lien Wave")}><Copy size={15} /> Copier le lien Wave</button>
         </div>
-      </div>
+      </details>
 
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginBottom: 12 }}>
-        {([["unpaid", `Pas payé (${nUnpaid})`], ["paid", `Payé (${nPaid})`], ["all", `Tous (${members.length})`]] as const).map(([k, label]) => (
-          <button key={k} type="button" className={tab === k ? "primary" : "secondary"} onClick={() => setTab(k)}>{label}</button>
-        ))}
-        <div className="input-icon" style={{ flex: 1, minWidth: 220 }}>
+      {/* Filtres */}
+      <div className="cot-toolbar">
+        <div className="cot-tabs" role="tablist">
+          {([["unpaid", "Pas payé", nUnpaid], ["paid", "Payé", nPaid], ["all", "Tous", members.length]] as const).map(([k, label, n]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+              {label} <span>{n}</span>
+            </button>
+          ))}
+        </div>
+        <div className="input-icon cot-search">
           <Search size={18} />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher un nom ou un prénom…" aria-label="Rechercher un membre" />
         </div>
@@ -219,28 +307,35 @@ export default function Cotisations() {
 
       {!shown.length && !error && <EmptyState compact icon="members" title={tab === "unpaid" ? "Tout le monde a payé 🎉" : "Aucun membre"} />}
 
-      <div className="att-list">
+      <div className="att-list cot-list">
         {shown.map((m) => {
           const p = paidMap.get(m.id);
+          const isDeclared = !p && declared.has(m.id);
           const href = waHref(m);
           return (
-            <div className="att-row" key={m.id} style={{ opacity: busyId === m.id ? 0.6 : 1 }}>
-              <div style={{ minWidth: 0 }}>
+            <div className="cot-row" key={m.id} style={{ opacity: busyId === m.id ? 0.6 : 1 }}>
+              <Avatar first={m.first_name} last={m.last_name} />
+              <div className="cot-who">
                 <div className="att-name">{m.first_name} {m.last_name}</div>
-                <div className="muted" style={{ fontSize: 13 }}>
-                  {p ? `✔ Payé le ${new Date(p.paid_at).toLocaleDateString("fr-FR")}` : declared.has(m.id) ? "💬 A déclaré avoir payé (à vérifier)" : "Pas encore payé"}
-                  {m.phone ? ` · ${m.phone}` : " · pas de numéro"}
-                </div>
+                <div className="cot-sub">{m.phone || "pas de numéro"}{p ? ` · payé le ${new Date(p.paid_at).toLocaleDateString("fr-FR")}` : ""}</div>
               </div>
-              <div style={{ display: "flex", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
+              <span className={`cot-pill ${p ? "ok" : isDeclared ? "warn" : "bad"}`}>
+                {p ? "✔ Payé" : isDeclared ? "À vérifier" : "Pas payé"}
+              </span>
+              <div className="cot-actions">
                 {!p && href && (
-                  <a className="secondary" href={href} target="_blank" rel="noreferrer" style={{ textDecoration: "none", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <MessageCircle size={15} /> WhatsApp
-                  </a>
+                  <a className="cot-btn cot-btn-wa" href={href} target="_blank" rel="noreferrer" title="Relancer sur WhatsApp"><MessageCircle size={17} /> Relancer</a>
                 )}
-                <button type="button" className={p ? "secondary" : "primary"} disabled={!!busyId} onClick={() => void togglePaid(m)}>
-                  {p ? "Annuler" : "Marquer payé"}
-                </button>
+                {p ? (
+                  <button type="button" className="cot-btn cot-btn-soft-danger" disabled={!!busyId} onClick={() => cancelPayment(m)}><XCircle size={17} /> Annuler le paiement</button>
+                ) : isDeclared ? (
+                  <>
+                    <button type="button" className="cot-btn cot-btn-ok" disabled={!!busyId} onClick={() => confirmPayment(m, true)}><Check size={17} /> Confirmer</button>
+                    <button type="button" className="cot-btn cot-btn-danger" disabled={!!busyId} onClick={() => rejectPayment(m)}><XCircle size={17} /> Refuser</button>
+                  </>
+                ) : (
+                  <button type="button" className="cot-btn cot-btn-ok" disabled={!!busyId} onClick={() => confirmPayment(m, false)}><Check size={17} /> Marquer payé</button>
+                )}
               </div>
             </div>
           );

@@ -10,6 +10,7 @@ import PageHeader from "../components/PageHeader";
 import SignupManager from "../components/SignupManager";
 import type { Member } from "../types";
 import { LOGEMENTS } from "../lib/memberOptions";
+import { downloadPdf } from "../lib/report";
 import { allFilieres, filieresFor } from "../lib/filieres";
 import { fmtDate, GOUDI, loadStats, type StatsData } from "../lib/stats";
 import { siteUrl } from "../lib/site";
@@ -23,6 +24,8 @@ export default function Members() {
   const [fSection,setFSection]=useState("");
   const [fLevel,setFLevel]=useState("");
   const [fField,setFField]=useState("");
+  const [fCotis,setFCotis]=useState("");                         // "", "ok" (à jour), "ko" (pas à jour)
+  const [paidIds,setPaidIds]=useState<Set<string>|null>(null);   // membres à jour pour le mois en cours
   const [view,setView]=useState<"active"|"inactive"|"all">("active");
   const [open,setOpen]=useState(false);
   const SEXES=["Masculin","Féminin"];
@@ -169,6 +172,11 @@ export default function Members() {
     setMembers((data as Member[])||[]);
   }
   useEffect(()=>{load()},[]);
+  useEffect(()=>{
+    const d=new Date();const mo=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-01`;
+    supabase.from("contributions").select("member_id").eq("month",mo)
+      .then(({data,error})=>{if(!error)setPaidIds(new Set(((data||[]) as {member_id:string}[]).map(x=>x.member_id)));});
+  },[]);
 
   async function add(e:FormEvent){
     e.preventDefault();
@@ -294,7 +302,7 @@ export default function Members() {
   const arrow=(k:SortKey)=>sortKey===k?(sortDir==="asc"?" ▲":" ▼"):"";
   const thSort={cursor:"pointer",userSelect:"none"} as const;
   const fields=[...new Set(members.map(m=>(m.study_field||"").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"fr"));
-  const filtered=members.filter(m=>(view==="all"||m.status===view)&&(!fSection||(fSection==="__none"?!m.ufr:m.ufr===fSection))&&(!fLevel||m.study_level===fLevel)&&(!fField||(m.study_field||"").trim()===fField)&&`${m.first_name} ${m.last_name} ${m.phone||""} ${m.email||""}`.toLowerCase().includes(q.toLowerCase()));
+  const filtered=members.filter(m=>(view==="all"||m.status===view)&&(!fSection||(fSection==="__none"?!m.ufr:m.ufr===fSection))&&(!fLevel||m.study_level===fLevel)&&(!fField||(m.study_field||"").trim()===fField)&&(!fCotis||!paidIds||(fCotis==="ok")===paidIds.has(m.id))&&`${m.first_name} ${m.last_name} ${m.phone||""} ${m.email||""}`.toLowerCase().includes(q.toLowerCase()));
   const sorted=[...filtered].sort((a,b)=>{const r=collator.compare(sortValue(a),sortValue(b));return sortDir==="asc"?r:-r;});
 
   function writeExcel(list:Member[],archive:boolean){
@@ -311,10 +319,18 @@ export default function Members() {
     XLSX.writeFile(wb,`${archive?"archives-membres":"membres"}-${new Date().toISOString().slice(0,10)}.xlsx`);
   }
   const archived=members.filter(m=>m.status==="inactive").sort((a,b)=>(b.archived_at||b.updated_at||"").localeCompare(a.archived_at||a.updated_at||""));
+  function writePdf(list:Member[],archive:boolean){
+    const head=["Prénom","Nom","Téléphone","UFR","Filière","Niveau","Poste",...(archive?["Archivé le","Motif"]:["Statut"])];
+    const rows=list.map(m=>[m.first_name,m.last_name,m.phone||"",m.ufr||"",m.study_field||"",m.study_level||"",m.function_name||"",
+      ...(archive?[(m.archived_at||"").slice(0,10),m.archive_reason||""]:[m.status==="active"?"Actif":"Ancien membre"])]);
+    downloadPdf(`${archive?"archives-membres":"membres"}-${new Date().toISOString().slice(0,10)}`,archive?"Archives des anciens membres":`Liste des membres (${list.length})`,[{name:archive?"Archives":"Membres",head,rows}]);
+  }
+  function exportPdf(){writePdf(sorted,false);}
+  function exportArchivePdf(){writePdf(archived,true);}
   function exportExcel(){writeExcel(sorted,false);}
   function exportArchive(){writeExcel(archived,true);}
 
-  return <><PageHeader title="Membres" description={`${counts.active} membre(s) actif(s)${counts.inactive?` · ${counts.inactive} ancien(s) membre(s) masqué(s)`:""}.`} action={<div className="att-actions"><button className="secondary" disabled={!sorted.length} onClick={exportExcel}><Download size={18}/> Exporter</button><button className="secondary" onClick={()=>{setImpOpen(true);setImp(null);setImpMsg("");}}><Upload size={18}/> Importer</button><SignupManager onChanged={load}/><button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Ajouter un membre</button></div>}/>
+  return <><PageHeader title="Membres" description={`${counts.active} membre(s) actif(s)${counts.inactive?` · ${counts.inactive} ancien(s) membre(s) masqué(s)`:""}.`} action={<div className="att-actions"><button className="secondary" disabled={!sorted.length} onClick={exportExcel}><Download size={18}/> Exporter Excel</button><button className="secondary" disabled={!sorted.length} onClick={exportPdf}><Download size={18}/> Exporter PDF</button><button className="secondary" onClick={()=>{setImpOpen(true);setImp(null);setImpMsg("");}}><Upload size={18}/> Importer</button><SignupManager onChanged={load}/><button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Ajouter un membre</button></div>}/>
     <div className="toolbar toolbar-members"><div className="input-icon search search-wide"><Search size={20}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Rechercher un nom ou un prénom…" aria-label="Rechercher un membre" autoComplete="off"/></div>
       <select aria-label="Trier les membres" value={`${sortKey}:${sortDir}`} onChange={e=>{const [k,d]=e.target.value.split(":");setSortKey(k as SortKey);setSortDir(d as "asc"|"desc");}}>
         <option value="last_name:asc">Trier : Nom (A → Z)</option>
@@ -326,15 +342,17 @@ export default function Members() {
       <select aria-label="Filtrer par UFR" value={fSection} onChange={e=>setFSection(e.target.value)}><option value="">Toutes les UFR</option>{UFRS.map(x=><option key={x} value={x}>{x}</option>)}<option value="__none">Sans UFR</option></select>
       <select aria-label="Filtrer par niveau" value={fLevel} onChange={e=>setFLevel(e.target.value)}><option value="">Tous les niveaux</option>{["Licence 1","Licence 2","Licence 3","Master 1","Master 2","Doctorat 1","Doctorat 2","Doctorat 3","Docteur","Autre"].map(l=><option key={l} value={l}>{l}</option>)}</select>
       <select aria-label="Filtrer par filière" value={fField} onChange={e=>setFField(e.target.value)}><option value="">Toutes les filières</option>{fields.map(f=><option key={f} value={f}>{f}</option>)}</select>
-      {(fSection||fLevel||fField)&&<button type="button" className="secondary" onClick={()=>{setFSection("");setFLevel("");setFField("");}}>Effacer les filtres</button>}
+      {paidIds&&<select aria-label="Filtrer par cotisation du mois" value={fCotis} onChange={e=>setFCotis(e.target.value)}><option value="">Cotisation : toutes</option><option value="ok">Cotisation à jour (ce mois)</option><option value="ko">Cotisation pas à jour</option></select>}
+      {(fSection||fLevel||fField||fCotis)&&<button type="button" className="secondary" onClick={()=>{setFSection("");setFLevel("");setFField("");setFCotis("");}}>Effacer les filtres</button>}
       </div>
     <div className="type-tabs">{([["active",`Membres actifs (${counts.active})`],["inactive",`Anciens membres (${counts.inactive})`],["all","Tous"]] as ["active"|"inactive"|"all",string][]).map(([k,l])=><button type="button" key={k} className={`type-tab${view===k?" on":""}`} onClick={()=>setView(k)}>{l}</button>)}</div>
     {view==="inactive"&&<div className="panel" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap",margin:"0 0 14px"}}>
       <div style={{minWidth:0}}><strong>Archives</strong><div className="muted" style={{fontSize:13.5,marginTop:2}}>{counts.inactive} ancien(s) membre(s) conservé(s) avec tout leur historique. Ils ne comptent plus dans les statistiques, les relances ni les listes de présence. Utilisez « Réactiver » pour les remettre parmi les membres actifs.</div></div>
       <button type="button" className="secondary" disabled={!archived.length} onClick={exportArchive}><Download size={18}/> Télécharger les archives (Excel)</button>
+      <button type="button" className="secondary" disabled={!archived.length} onClick={exportArchivePdf}><Download size={18}/> Télécharger les archives (PDF)</button>
     </div>}
     <div className="panel table-wrap"><table><thead><tr><th style={thSort} onClick={()=>sortBy("first_name")}>Prénom{arrow("first_name")}</th><th style={thSort} onClick={()=>sortBy("last_name")}>Nom{arrow("last_name")}</th><th>Téléphone</th><th>Statut</th>{view==="inactive"&&<th>Archivé le</th>}<th>Actions et carte</th></tr></thead>
-    <tbody>{sorted.map(m=><tr key={m.id} onClick={()=>openDetail(m)} style={{cursor:"pointer",opacity:m.status==="inactive"?.6:1}} title="Voir la fiche du membre"><td><span style={{display:"inline-flex",alignItems:"center",gap:10}}><Avatar first={m.first_name} last={m.last_name} photoUrl={m.photo_url}/>{m.first_name}</span></td><td>{m.last_name}</td><td>{m.phone||"—"}</td><td><StatusBadge kind={m.status==="active"?"member":"former"}/></td>{view==="inactive"&&<td>{m.archived_at?new Date(m.archived_at).toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"}):"—"}{m.archive_reason&&<div className="muted" style={{fontSize:12,maxWidth:220,overflowWrap:"anywhere"}}>{m.archive_reason}</div>}</td>}<td><button className="icon-btn" title="Carte de membre (QR)" onClick={e=>{e.stopPropagation();openDetail(m);setCardOpen(true);}}><QrCode size={17}/></button><button className="icon-btn" title="Voir la fiche" onClick={e=>{e.stopPropagation();openDetail(m);}}><UserRoundPen size={17}/></button>{m.status==="active"?<button className="icon-btn" title="Archiver (ancien membre)" onClick={e=>{e.stopPropagation();setStatus(m,"inactive");}}><UserX size={17}/></button>:<button type="button" className="secondary" style={{padding:"6px 10px",fontSize:13}} title="Réactiver ce membre" onClick={e=>{e.stopPropagation();setStatus(m,"active");}}><UserCheck size={16}/> Réactiver</button>}<button className="icon-btn danger" title="Supprimer" onClick={e=>{e.stopPropagation();remove(m.id);}}><Trash2 size={17}/></button></td></tr>)}</tbody></table>{!filtered.length&&<EmptyState icon={q?"search":"members"} title={view==="inactive"&&!q?"Aucun ancien membre masqué":q?"Aucun membre trouvé":"Aucun membre pour le moment"} hint={q?"Essaie un autre nom ou numéro.":view==="inactive"?undefined:"Ajoute le premier membre ou importe un fichier Excel."} actions={q?[{label:"Effacer la recherche",onClick:()=>setQ(""),variant:"secondary"}]:view==="inactive"?undefined:[{label:"Ajouter un membre",onClick:()=>setOpen(true)},{label:"Importer un fichier",onClick:()=>{setImpOpen(true);setImp(null);setImpMsg("");},variant:"secondary"}]}/>}</div>
+    <tbody>{sorted.map(m=><tr key={m.id} onClick={()=>openDetail(m)} style={{cursor:"pointer",opacity:m.status==="inactive"?.6:1}} title="Voir la fiche du membre"><td><span style={{display:"inline-flex",alignItems:"center",gap:10}}><Avatar first={m.first_name} last={m.last_name} photoUrl={m.photo_url}/>{m.first_name}</span></td><td>{m.last_name}</td><td>{m.phone||"—"}</td><td><StatusBadge kind={m.status==="active"?"member":"former"}/>{paidIds&&m.status==="active"&&<span className={`badge${paidIds.has(m.id)?"":" inactive"}`} style={{marginLeft:6}} title="Cotisation du mois en cours">{paidIds.has(m.id)?"Cotisation ✔":"À payer"}</span>}</td>{view==="inactive"&&<td>{m.archived_at?new Date(m.archived_at).toLocaleDateString("fr-FR",{day:"numeric",month:"short",year:"numeric"}):"—"}{m.archive_reason&&<div className="muted" style={{fontSize:12,maxWidth:220,overflowWrap:"anywhere"}}>{m.archive_reason}</div>}</td>}<td><button className="icon-btn" title="Carte de membre (QR)" onClick={e=>{e.stopPropagation();openDetail(m);setCardOpen(true);}}><QrCode size={17}/></button><button className="icon-btn" title="Voir la fiche" onClick={e=>{e.stopPropagation();openDetail(m);}}><UserRoundPen size={17}/></button>{m.status==="active"?<button className="icon-btn" title="Archiver (ancien membre)" onClick={e=>{e.stopPropagation();setStatus(m,"inactive");}}><UserX size={17}/></button>:<button type="button" className="secondary" style={{padding:"6px 10px",fontSize:13}} title="Réactiver ce membre" onClick={e=>{e.stopPropagation();setStatus(m,"active");}}><UserCheck size={16}/> Réactiver</button>}<button className="icon-btn danger" title="Supprimer" onClick={e=>{e.stopPropagation();remove(m.id);}}><Trash2 size={17}/></button></td></tr>)}</tbody></table>{!filtered.length&&<EmptyState icon={q?"search":"members"} title={view==="inactive"&&!q?"Aucun ancien membre masqué":q?"Aucun membre trouvé":"Aucun membre pour le moment"} hint={q?"Essaie un autre nom ou numéro.":view==="inactive"?undefined:"Ajoute le premier membre ou importe un fichier Excel."} actions={q?[{label:"Effacer la recherche",onClick:()=>setQ(""),variant:"secondary"}]:view==="inactive"?undefined:[{label:"Ajouter un membre",onClick:()=>setOpen(true)},{label:"Importer un fichier",onClick:()=>{setImpOpen(true);setImp(null);setImpMsg("");},variant:"secondary"}]}/>}</div>
     {open&&<div className="modal-backdrop"><form className="modal" onSubmit={add}><div className="modal-head"><h2>Nouveau membre</h2><button type="button" className="icon-btn" onClick={()=>setOpen(false)}>×</button></div>
       <div className="form-grid">{FIELD_DEFS.map(f=>renderField(f,form,setForm))}<PhotoField/></div>
       <div className="modal-actions"><button type="button" className="secondary" onClick={()=>setOpen(false)}>Annuler</button><button className="primary">Enregistrer</button></div>
@@ -371,6 +389,7 @@ export default function Members() {
         ["Nom",detail.last_name],
         ["E-mail",detail.email],
         ["Téléphone",detail.phone],
+        ...(paidIds&&detail.status==="active"?[["Cotisation du mois",paidIds.has(detail.id)?"À jour ✔":"Pas encore payée"] as [string,string]]:[]),
         ["Logement au campus",detail.locality],
         ["Numéro de chambre",ext(detail,"room_number")],
         ["Filière",ext(detail,"study_field")],
