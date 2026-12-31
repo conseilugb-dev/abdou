@@ -201,7 +201,7 @@ export default function Exports() {
         )}
       </>}
 
-      {(showType || showMethod || kind === "members" || kind === "inactifs" || (kind !== "members" && kind !== "inactifs" && !MONEY_KINDS.includes(kind) && kind !== "mensuel" && kind !== "annuel")) && (
+      {kind !== "mensuel" && kind !== "annuel" && (
         <details className="rep-more">
           <summary><SlidersHorizontal size={15} style={{ verticalAlign: -2 }} /> Filtres (facultatif)</summary>
           <div className="form-grid" style={{ marginTop: 10 }}>
@@ -234,7 +234,7 @@ export default function Exports() {
               </label>
             </>}
           </div>
-          {kind !== "members" && kind !== "inactifs" && !MONEY_KINDS.includes(kind) && kind !== "mensuel" && kind !== "annuel" && (
+          {kind !== "members" && kind !== "inactifs" && !MONEY_KINDS.includes(kind) && (
             <div style={{ display: "flex", gap: 22, flexWrap: "wrap", marginTop: 12 }}>
               <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} style={{ width: "auto" }} />
