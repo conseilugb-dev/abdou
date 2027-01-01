@@ -203,7 +203,7 @@ export default function Exports() {
         )}
       </>}
 
-      {(showType || showMethod || kind === "members" || kind === "inactifs" || (kind !== "members" && kind !== "inactifs" && !MONEY_KINDS.includes(kind) && kind !== "mensuel" && kind !== "annuel")) && (
+      {(showType || showMethod || kind === "members" || kind === "inactifs" || (!MONEY_KINDS.includes(kind) && kind !== "mensuel" && kind !== "annuel")) && (
         <details className="rep-more">
           <summary><SlidersHorizontal size={15} style={{ verticalAlign: -2 }} /> Filtres (facultatif)</summary>
           <div className="form-grid" style={{ marginTop: 10 }}>
