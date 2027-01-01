@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { toast } from "../lib/toast";
 import { QRCodeSVG } from "qrcode.react";
 import { Download, Printer } from "lucide-react";
 import { COTISATION_MONTANT, WAVE_LIEN, WAVE_MARCHAND, WAVE_NUMERO } from "../lib/cotisation";
@@ -48,17 +49,17 @@ export default function WaveQrCard({ compact = false }: { compact?: boolean }) {
     try {
       const url = await makePng();
       const a = document.createElement("a"); a.href = url; a.download = "Carte-Wave-Cotisation.png"; a.click();
-    } catch { alert("Impossible de créer l'image. Fais plutôt une capture d'écran."); }
+    } catch { toast.error("Impossible de créer l'image. Fais plutôt une capture d'écran."); }
   }
 
   async function print() {
     try {
       const url = await makePng();
       const w = window.open("", "_blank");
-      if (!w) { alert("Autorise les fenêtres pop-up pour imprimer."); return; }
+      if (!w) { toast.error("Autorise les fenêtres pop-up pour imprimer."); return; }
       w.document.write(`<title>Carte Wave</title><body style="margin:0;text-align:center"><img src="${url}" style="max-width:100%;max-height:100vh" onload="window.print()"></body>`);
       w.document.close();
-    } catch { alert("Impossible d'imprimer."); }
+    } catch { toast.error("Impossible d'imprimer."); }
   }
 
   return (

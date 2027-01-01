@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "../lib/toast";
 import { useParams } from "react-router-dom";
 import jsQR from "jsqr";
 import { Camera, CheckCircle2, AlertTriangle, XCircle, RefreshCw, Search, Trash2 } from "lucide-react";
@@ -718,7 +719,7 @@ export default function ManagerLink() {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      alert("Copie impossible sur ce navigateur.");
+      toast.error("Copie impossible sur ce navigateur.");
     }
   }
 

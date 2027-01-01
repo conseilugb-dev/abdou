@@ -1,4 +1,5 @@
 import { CSSProperties, ReactNode, useEffect, useState } from "react";
+import { toast } from "../lib/toast";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity, BarChart3, ClipboardCheck, FileDown, LayoutDashboard,
@@ -146,6 +147,7 @@ export default function Layout({ children, session }: { children: ReactNode; ses
 
   async function logout() {
     await supabase.auth.signOut();
+    toast.info("Tu es déconnecté(e).");
     navigate("/");
   }
 

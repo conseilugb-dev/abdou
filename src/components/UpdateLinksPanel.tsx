@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useToastOn } from "../lib/toast";
 import { Link2, Search, Share2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { siteUrl } from "../lib/site";
@@ -100,6 +101,7 @@ export default function UpdateLinksPanel() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  useToastOn(msg);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const load = useCallback(async () => {

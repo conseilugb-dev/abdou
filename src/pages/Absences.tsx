@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "../lib/toast";
 import Avatar from "../components/Avatar";
 import EmptyState from "../components/EmptyState";
 import { Copy, FileSpreadsheet, FileText, Mail, MessageCircle } from "lucide-react";
@@ -128,7 +129,7 @@ export default function Absences() {
       setCopied(label);
       setTimeout(() => setCopied(""), 2000);
     } catch {
-      alert("Copie impossible sur ce navigateur.");
+      toast.error("Copie impossible sur ce navigateur.");
     }
   }
 

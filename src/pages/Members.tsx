@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { toast } from "../lib/toast";
 import StatusBadge from "../components/StatusBadge";
 import Avatar from "../components/Avatar";
 import EmptyState from "../components/EmptyState";
@@ -63,7 +64,7 @@ export default function Members() {
     const ext=(f.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
     const path=`${crypto.randomUUID()}.${ext||"jpg"}`;
     const {error}=await supabase.storage.from("member-photos").upload(path,f,{contentType:f.type});
-    if(error){alert("Photo non enregistrée : "+error.message+"\n(Lance supabase/member_fields.sql dans Supabase.)");return null;}
+    if(error){toast.error("Photo non enregistrée : "+error.message+"\n(Lance supabase/member_fields.sql dans Supabase.)");return null;}
     return supabase.storage.from("member-photos").getPublicUrl(path).data.publicUrl;
   }
   const PhotoField=({current}:{current?:string|null})=><label>Photo
@@ -131,22 +132,23 @@ export default function Members() {
   async function saveEdit(e:FormEvent){
     e.preventDefault();
     if(!detail)return;
-    if(!edit.phone.trim()){alert("Le téléphone est obligatoire.");return;}
+    if(!edit.phone.trim()){toast.error("Le téléphone est obligatoire.");return;}
     const n=(v:string)=>v.trim()||null;
     const payload:Record<string,unknown>={...toPayload(edit),birth_date:edit.birth_date||null,status:edit.status,notes:n(edit.notes)};
     if(photoFile){const url=await uploadPhoto(photoFile);if(!url)return;payload.photo_url=url;}
     const {data,error}=await supabase.from("members").update(payload).eq("id",detail.id).select();
-    if(error){alert("Impossible de modifier le membre : "+error.message);return;}
-    if(!data||!data.length){alert("Modification refusée : seuls les administrateurs et les responsables peuvent modifier un membre.");return;}
-    setDetail(data[0] as Member);setEditing(false);setPhotoFile(null);load();
+    if(error){toast.error("Impossible de modifier le membre : "+error.message);return;}
+    if(!data||!data.length){toast.error("Modification refusée : seuls les administrateurs et les responsables peuvent modifier un membre.");return;}
+    setDetail(data[0] as Member);setEditing(false);setPhotoFile(null);load();toast.success("Modifications enregistrées.");
   }
 
   const tokenOf=(m:Member)=>(m as Member&{qr_token?:string|null}).qr_token||null;
   async function regenerateCard(m:Member){
     if(!confirm(`Générer une nouvelle carte pour ${m.first_name} ${m.last_name} ?\n\nL'ancien QR code et l'ancien lien ne fonctionneront plus.`))return;
     const {data,error}=await supabase.rpc("regenerate_member_card",{p_member_id:m.id});
-    if(error){alert("Impossible de régénérer la carte : "+error.message);return;}
+    if(error){toast.error("Impossible de régénérer la carte : "+error.message);return;}
     setDetail({...m,qr_token:data as string} as Member);
+    toast.success("Nouvelle carte générée.");
     load();
   }
 
@@ -180,19 +182,20 @@ export default function Members() {
 
   async function add(e:FormEvent){
     e.preventDefault();
-    if(!form.phone.trim()){alert("Le téléphone est obligatoire.");return;}
+    if(!form.phone.trim()){toast.error("Le téléphone est obligatoire.");return;}
     // Membre déjà existant (même téléphone, même nom) : on refuse l'ajout
     const phoneKey=(p:unknown)=>{let d=String(p??"").replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length>9)d=d.slice(-9);return d.length>=7?d:null;};
     const kPhone=phoneKey(form.phone);
     const sameName=members.filter(x=>norm(x.first_name)===norm(form.first_name)&&norm(x.last_name)===norm(form.last_name));
     const samePhone=kPhone?members.find(x=>phoneKey(x.phone)===kPhone):undefined;
     const exist=samePhone||sameName.find(x=>!phoneKey(x.phone));
-    if(exist){alert(`Ce membre existe déjà : ${exist.first_name} ${exist.last_name} (${exist.status==="active"?"actif":"inactif — tu peux le réactiver depuis sa fiche"}). Ajout refusé.`);return;}
+    if(exist){toast.error(`Ce membre existe déjà : ${exist.first_name} ${exist.last_name} (${exist.status==="active"?"actif":"inactif — tu peux le réactiver depuis sa fiche"}). Ajout refusé.`);return;}
     if(sameName.length&&!confirm(`Un membre nommé ${sameName[0].first_name} ${sameName[0].last_name} existe déjà avec un AUTRE numéro de téléphone.\n\nC'est une autre personne (homonyme) ? OK = ajouter, Annuler = ne pas ajouter.`))return;
     const payload:Record<string,unknown>={...toPayload(form),status:"active"};
     if(photoFile){const url=await uploadPhoto(photoFile);if(!url)return;payload.photo_url=url;}
     const {error}=await supabase.from("members").insert(payload);
-    if(error){alert("Impossible d'enregistrer le membre : "+error.message);return;}
+    if(error){toast.error("Impossible d'enregistrer le membre : "+error.message);return;}
+    toast.success(`Membre ajouté : ${form.first_name} ${form.last_name}.`);
     setForm(blankForm());setPhotoFile(null);setPhotoErr("");
     setOpen(false); load();
   }
@@ -208,9 +211,10 @@ export default function Members() {
       reason=answer.trim().slice(0,200)||null;
     }
     const {data,error}=await supabase.from("members").update(status==="inactive"?{status,archive_reason:reason}:{status}).eq("id",m.id).select();
-    if(error){alert("Impossible de modifier le statut : "+error.message);return;}
-    if(!data||!data.length){alert("Modification refusée : seuls les administrateurs et les responsables peuvent modifier un membre.");return;}
+    if(error){toast.error("Impossible de modifier le statut : "+error.message);return;}
+    if(!data||!data.length){toast.error("Modification refusée : seuls les administrateurs et les responsables peuvent modifier un membre.");return;}
     if(detail&&detail.id===m.id)setDetail(data[0] as Member);
+    toast.success(status==="inactive"?`${m.first_name} ${m.last_name} est maintenant inactif(ve).`:`${m.first_name} ${m.last_name} est de nouveau actif(ve).`);
     load();
     loadStats().then(setStats).catch(()=>setStatsErr(true));
   }
@@ -219,7 +223,8 @@ export default function Members() {
     const nom=m?`${m.first_name} ${m.last_name}`:"ce membre";
     if(!confirm(`Supprimer DÉFINITIVEMENT ${nom} ?\n\nSa fiche ET tout son historique de présences seront effacés, sans retour possible.\n\nPour le garder en archive (réactivable et téléchargeable), utilisez plutôt « Archiver » ou « Masquer ».`)) return;
     const {error}=await supabase.from("members").delete().eq("id",id);
-    if(error){alert("Suppression impossible : "+error.message);return;}
+    if(error){toast.error("Suppression impossible : "+error.message);return;}
+    toast.success("Membre supprimé.");
     load();
   }
 
@@ -442,7 +447,7 @@ export default function Members() {
           <p className="muted no-print" style={{fontSize:12,wordBreak:"break-all",margin:"12px 0"}}>{link}</p>
           <div className="no-print" style={{display:"flex",gap:8,flexWrap:"wrap",justifyContent:"center"}}>
             {detail.phone&&<a className="primary" style={{textDecoration:"none"}} href={`${waLink(detail.phone)}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer"><MessageCircle size={16}/> Envoyer par WhatsApp</a>}
-            <button type="button" className="secondary" onClick={()=>navigator.clipboard.writeText(link).then(()=>alert("Lien copié"))}>Copier le lien</button>
+            <button type="button" className="secondary" onClick={()=>navigator.clipboard.writeText(link).then(()=>toast.success("Lien copié avec succès !"))}>Copier le lien</button>
             <button type="button" className="secondary" onClick={()=>window.print()}>Imprimer</button>
           </div>
           <button type="button" className="forgot-password no-print" style={{marginTop:14}} onClick={()=>regenerateCard(detail)}>Carte perdue ? Générer un nouveau QR</button>

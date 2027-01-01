@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { useToastOn } from "../lib/toast";
 import { createPortal } from "react-dom";
 import { Link2, Share2, UserPlus } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -74,6 +75,7 @@ function Modal({ onClose, onApproved, onCountChange }: { onClose: () => void; on
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  useToastOn(msg);
   const [openId, setOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notStaff, setNotStaff] = useState(false);

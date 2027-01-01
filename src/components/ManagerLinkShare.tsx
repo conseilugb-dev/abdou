@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useToastOn } from "../lib/toast";
 import { Share2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { siteUrl } from "../lib/site";
@@ -24,6 +25,7 @@ export default function ManagerLinkShare({ activity, onClose }: Props) {
   const [info, setInfo] = useState<Info | null>(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  useToastOn(msg);
 
   useEffect(() => {
     let alive = true;

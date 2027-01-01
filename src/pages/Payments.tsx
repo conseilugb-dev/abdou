@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useToastOn } from "../lib/toast";
 import { FileDown, FileSpreadsheet, Receipt, Search } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
@@ -29,6 +30,7 @@ export default function Payments() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [note, setNote] = useState("");
+  useToastOn(note);
 
   useEffect(() => {
     (async () => {

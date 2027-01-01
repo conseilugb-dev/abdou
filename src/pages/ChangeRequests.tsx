@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useToastOn } from "../lib/toast";
 import { Check, X, RefreshCw } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
@@ -23,6 +24,7 @@ export default function ChangeRequests() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  useToastOn(note);
 
   const load = useCallback(async () => {
     setError("");

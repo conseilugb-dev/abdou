@@ -1,4 +1,5 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { useToastOn } from "../lib/toast";
 import { Download, FileText, Trash2, Upload } from "lucide-react";
 import { supabase } from "../lib/supabase";
 
@@ -41,6 +42,7 @@ export default function DocumentsBox() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+  useToastOn(info);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {

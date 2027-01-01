@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { toast } from "../lib/toast";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
@@ -104,6 +105,7 @@ function MemberProfileEditor({ phone, onClose, onSaved }: Props) {
     const r = data as { ok: boolean; message?: string; applied?: number; pending?: number } | null;
     if (err || !r?.ok) { setError(r?.message || "Enregistrement impossible. Réessaie plus tard."); return; }
     setDone({ applied: r.applied ?? 0, pending: r.pending ?? 0 });
+    toast.success((r.pending ?? 0) > 0 ? "Demande envoyée : un responsable doit la valider." : "Modifications enregistrées.");
     onSaved();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -254,6 +256,14 @@ export default function MemberSpace() {
   }
 
   const [pm, setPm] = useState<Methode>("wave");
+  const [ctc, setCtc] = useState<{ first_name: string; last_name: string; phone: string | null }[]>([]);
+  useEffect(() => {
+    if (!data?.contributions.declared_this_month) return;
+    void supabase.rpc("space_payment_contacts", { p_phone: phone.trim() }).then(({ data: res }) => {
+      const r = res as { ok?: boolean; contacts?: { first_name: string; last_name: string; phone: string | null }[] } | null;
+      if (r?.ok && r.contacts) setCtc(r.contacts);
+    });
+  }, [data?.contributions.declared_this_month, phone]);
   const [tab, setTab] = useState<"pay" | "att" | "vers" | "info">("pay");
 
   async function declare() {
@@ -264,6 +274,7 @@ export default function MemberSpace() {
     const r = res as { ok?: boolean; message?: string } | null;
     if (err || !r?.ok) { setError(r?.message || (err && /p_method|schema cache|function/i.test(err.message) ? "Mode de paiement pas encore activé : le responsable doit lancer mode_paiement.sql." : "Action impossible. Réessaie.")); return; }
     setData((d) => (d ? { ...d, contributions: { ...d.contributions, declared_this_month: true, rejected_this_month: false } } : d));
+    toast.success("Paiement déclaré. Envoie le message au responsable pour accélérer la vérification.");
   }
 
   async function register() {
@@ -399,13 +410,20 @@ export default function MemberSpace() {
                       Paiement déclaré : un responsable le vérifie et te enverra ton reçu.
                     </p>
                   <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "#fff", border: "1px solid #fedf89", fontSize: 14, lineHeight: 1.5 }}>
-                    <strong>Important :</strong> ton paiement n'est <b>pas encore validé</b>. Le bouton ci-dessous ouvre WhatsApp avec un message déjà écrit (ton nom, le mois, le montant et le moyen utilisé). Il te reste à appuyer sur « Envoyer » pour que le responsable vérifie ton paiement et te confirme ton reçu.
+                    <strong>Important :</strong> ton paiement n'est <b>pas encore validé</b>. Le bouton ci-dessous ouvre WhatsApp vers le membre chargé des paiements (poste CTC), avec un message déjà écrit (ton nom, le mois, le montant et le moyen utilisé). Il te reste à appuyer sur « Envoyer » pour que le responsable vérifie ton paiement et te confirme ton reçu.
                   </div>
-                  <a className="primary full" target="_blank" rel="noreferrer"
-                    style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "12px 14px", borderRadius: 10, marginTop: 8 }}
-                    href={`https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(`Bonjour, c'est ${data.member.first_name} ${data.member.last_name} (${data.member.member_number}). J'ai payé ma cotisation de ${thisMonth ? monthLabel(thisMonth.month) : "ce mois"} (${money(COTISATION_MONTANT)} FCFA) par ${pm === "wave" ? "Wave" : "Orange Money"}. Merci de vérifier et de me confirmer.`)}`}>
-                    Envoyer le message au responsable sur WhatsApp
-                  </a>
+                  {(ctc.length ? ctc : [{ first_name: "", last_name: "Responsable", phone: ADMIN_WHATSAPP }]).map((c, k) => {
+                    const num = (c.phone || "").replace(/\D/g, "");
+                    const wa = num.length === 9 ? `221${num}` : num;
+                    const msg = `Bonjour${c.first_name ? " " + c.first_name : ""}, c'est ${data.member.first_name} ${data.member.last_name} (${data.member.member_number}). J'ai payé ma cotisation de ${thisMonth ? monthLabel(thisMonth.month) : "ce mois"} (${money(COTISATION_MONTANT)} FCFA) par ${pm === "wave" ? "Wave" : "Orange Money"}. Merci de vérifier et de me confirmer.`;
+                    return (
+                      <a key={k} className="primary full" target="_blank" rel="noreferrer"
+                        style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "12px 14px", borderRadius: 10, marginTop: 8 }}
+                        href={`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`}>
+                        Envoyer le message au CTC{c.first_name ? ` : ${c.first_name}` : ""} sur WhatsApp
+                      </a>
+                    );
+                  })}
                   <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Le responsable est déjà alerté dans l'application : le message WhatsApp accélère simplement la vérification.</p>
                     </>
                   ) : (

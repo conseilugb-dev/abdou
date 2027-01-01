@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast, useToastOn } from "../lib/toast";
 import { Check, XCircle, CheckCircle2, ChevronLeft, ChevronRight, Clock, Copy, ExternalLink, FileDown, FileSpreadsheet, Link2, MessageCircle, Percent, Search, Send, ShieldCheck, Wallet } from "lucide-react";
 import * as XLSX from "xlsx";
 import { downloadPdf } from "../lib/report";
@@ -48,6 +49,8 @@ export default function Cotisations() {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  useToastOn(note);
+  const showToast = (text: string, err = false) => (err ? toast.error(text) : toast.success(text));
   const [template, setTemplate] = useState(() => {
     try { return localStorage.getItem(STORAGE_KEY) || DEFAULT_MESSAGE; } catch { return DEFAULT_MESSAGE; }
   });
@@ -112,15 +115,15 @@ export default function Cotisations() {
     const q = declaredByMember
       ? `${who} dit avoir payé ${fmtMoney(COTISATION_MONTANT)} FCFA pour ${monthLabel(month)}.\n\nAs-tu retrouvé ce paiement dans ton application ${methodLabel(declared.get(m.id))} ?\nConfirmer le paiement ?`
       : `${who} n'a pas déclaré de paiement.\n\nAs-tu retrouvé son paiement de ${fmtMoney(COTISATION_MONTANT)} FCFA dans Wave ou Orange Money ?\nConfirmer le paiement de ${monthLabel(month)} ?`;
-    if (confirm(q)) void act(m, "staff_confirm_payment", "Paiement confirmé ✔");
+    if (confirm(q)) void act(m, "staff_confirm_payment", `Paiement de ${m.first_name} confirmé.`);
   }
   function rejectPayment(m: M) {
     if (busyId) return;
-    if (confirm(`Refuser la déclaration de ${m.first_name} ${m.last_name} ?\nIl verra que son paiement n'a pas été retrouvé et pourra réessayer.`)) void act(m, "staff_reject_payment", "Déclaration refusée");
+    if (confirm(`Refuser la déclaration de ${m.first_name} ${m.last_name} ?\nIl verra que son paiement n'a pas été retrouvé et pourra réessayer.`)) void act(m, "staff_reject_payment", `Paiement de ${m.first_name} refusé.`);
   }
   function cancelPayment(m: M) {
     if (busyId) return;
-    if (confirm(`Annuler le paiement de ${m.first_name} ${m.last_name} pour ${monthLabel(month)} ?\nL'annulation sera inscrite au journal.`)) void act(m, "staff_cancel_payment", "Paiement annulé");
+    if (confirm(`Annuler le paiement de ${m.first_name} ${m.last_name} pour ${monthLabel(month)} ?\nL'annulation sera inscrite au journal.`)) void act(m, "staff_cancel_payment", `Paiement de ${m.first_name} annulé.`);
   }
 
   const fill = (m: M) =>
@@ -143,10 +146,13 @@ export default function Cotisations() {
     try { localStorage.setItem(STORAGE_KEY, v); } catch { /* non mémorisé */ }
   }
 
-  async function copy(text: string, label: string) {
-    try { await navigator.clipboard.writeText(text); setNote(`${label} copié(s) ✔`); }
-    catch { setNote("Copie impossible sur ce navigateur."); }
-    setTimeout(() => setNote(""), 2500);
+  async function copy(text: string, kind: "lien" | "message" | "Numéros") {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(kind === "message" ? "Message copié avec succès !" : kind === "Numéros" ? "Numéros copiés avec succès !" : "Lien copié avec succès !");
+    } catch {
+      showToast(kind === "message" ? "Impossible de copier le message. Veuillez réessayer." : kind === "Numéros" ? "Impossible de copier les numéros. Veuillez réessayer." : "Impossible de copier le lien. Veuillez réessayer.", true);
+    }
   }
 
   // Export Excel : une ligne par membre, une colonne par mois de l'année du mois affiché
@@ -246,28 +252,27 @@ export default function Cotisations() {
       </div>
       <div className="cot-progress" aria-hidden="true"><div style={{ width: `${rate}%` }} /></div>
 
+
       {/* Liens à partager */}
       <div className="cot-links">
         <div className="cot-link-card">
           <div className="cot-link-head"><Link2 size={18} /><strong>Espace membre</strong></div>
           <p>Lien public à partager dans le groupe. Les membres voient leurs infos, présences, versements et paient avec Wave.</p>
-          <code>{espaceUrl}</code>
           <div className="cot-actions">
             <a className="cot-btn cot-btn-wa" href={`https://wa.me/?text=${encodeURIComponent(groupMessage)}`} target="_blank" rel="noreferrer"><Send size={17} /> Partager sur WhatsApp</a>
-            <button type="button" className="cot-btn" onClick={() => copy(groupMessage, "Message du groupe")}><Copy size={15} /> Copier le message</button>
-            <button type="button" className="cot-btn" onClick={() => copy(espaceUrl, "Lien")}><Copy size={15} /> Copier le lien</button>
-            <a className="cot-btn" href={espaceUrl} target="_blank" rel="noreferrer"><ExternalLink size={17} /> Ouvrir</a>
+            <button type="button" className="cot-btn" onClick={() => copy(groupMessage, "message")}><Copy size={15} /> Copier le message</button>
+            <button type="button" className="cot-btn" onClick={() => copy(espaceUrl, "lien")}><Copy size={15} /> Copier le lien</button>
+            <a className="cot-btn" href={espaceUrl} target="_blank" rel="noreferrer" onClick={() => showToast("Ouverture de la page…")}><ExternalLink size={17} /> Ouvrir l'espace membre</a>
           </div>
         </div>
 
         <div className="cot-link-card">
           <div className="cot-link-head"><ShieldCheck size={18} /><strong>Validation des paiements</strong></div>
           <p>Lien protégé par mot de passe (à donner séparément) pour la personne qui vérifie, valide et envoie les reçus.</p>
-          <code>{validUrl}</code>
           <div className="cot-actions">
             <a className="cot-btn cot-btn-wa" href={`https://wa.me/?text=${encodeURIComponent(validMessage)}`} target="_blank" rel="noreferrer"><Send size={17} /> Envoyer sur WhatsApp</a>
-            <button type="button" className="cot-btn" onClick={() => copy(validUrl, "Lien")}><Copy size={15} /> Copier le lien</button>
-            <a className="cot-btn" href={validUrl} target="_blank" rel="noreferrer"><ExternalLink size={17} /> Ouvrir</a>
+            <button type="button" className="cot-btn" onClick={() => copy(validUrl, "lien")}><Copy size={15} /> Copier le lien</button>
+            <a className="cot-btn" href={validUrl} target="_blank" rel="noreferrer" onClick={() => showToast("Ouverture de la page…")}><ExternalLink size={17} /> Ouvrir l'espace de validation</a>
           </div>
         </div>
       </div>
@@ -287,7 +292,7 @@ export default function Cotisations() {
           <button type="button" className="cot-btn" disabled={!unpaidPhones.length} onClick={() => copy(unpaidPhones.join(", "), "Numéros")}>
             <Copy size={15} /> Copier les numéros des non-payeurs ({unpaidPhones.length})
           </button>
-          <button type="button" className="cot-btn" onClick={() => copy(WAVE_LIEN, "Lien Wave")}><Copy size={15} /> Copier le lien Wave</button>
+          <button type="button" className="cot-btn" onClick={() => copy(WAVE_LIEN, "lien")}><Copy size={15} /> Copier le lien Wave</button>
         </div>
       </details>
 

@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { toast } from "../lib/toast";
 import StatusBadge, { activityKind } from "../components/StatusBadge";
 import EmptyState from "../components/EmptyState";
 import { Link } from "react-router-dom";
@@ -72,11 +73,13 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
     const payload={name:form.name.trim(),location:form.location.trim()||null,description:form.description.trim()||null,start_datetime:new Date(form.start_datetime).toISOString(),end_datetime:form.end_datetime?new Date(form.end_datetime).toISOString():null,status,activity_type_id:form.activity_type_id||null};
     if(editId){
       const {data,error}=await supabase.from("activities").update(payload).eq("id",editId).select("id");
-      if(error){alert(error.message);return;}
-      if(!data||!data.length){alert("Modification refusée : seuls les administrateurs et les responsables peuvent modifier une activité.");return;}
+      if(error){toast.error(error.message);return;}
+      if(!data||!data.length){toast.error("Modification refusée : seuls les administrateurs et les responsables peuvent modifier une activité.");return;}
+      toast.success("Activité mise à jour.");
     }else{
       const {error}=await supabase.from("activities").insert(payload);
-      if(error){alert(error.message);return;}
+      if(error){toast.error(error.message);return;}
+      toast.success("Activité créée.");
     }
     closeForm();load();
   }
@@ -85,28 +88,31 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
   async function openMl(a:ActivityType){
     setMl(a);setMlInfo(null);
     const {data,error}=await supabase.rpc("get_manager_link",{p_activity_id:a.id});
-    if(error){alert("Lien indisponible : "+error.message+" (as-tu exécuté supabase/manager_links.sql ?)");setMl(null);return;}
+    if(error){toast.error("Lien indisponible : "+error.message+" (as-tu exécuté supabase/manager_links.sql ?)");setMl(null);return;}
     setMlInfo(data as MlInfo);
   }
   async function regenMl(){
     if(!ml||!confirm("Générer un nouveau lien ? L'ancien lien cessera immédiatement de fonctionner."))return;
     const {data,error}=await supabase.rpc("regenerate_manager_link",{p_activity_id:ml.id});
-    if(error){alert(error.message);return;}
+    if(error){toast.error(error.message);return;}
     setMlInfo(prev=>({...(prev||{}),...(data as MlInfo)}) as MlInfo);
+    toast.success("Nouveau lien responsable généré.");
   }
   async function reopenMl(){
     if(!ml||!mlInfo||!confirm("Rouvrir l'appel ? Les responsables pourront de nouveau modifier les pointages avec leur lien."))return;
     const {error}=await supabase.rpc("reopen_manager_link",{p_activity_id:ml.id});
-    if(error){alert(error.message);return;}
+    if(error){toast.error(error.message);return;}
     setMlInfo({...mlInfo,finished_at:null,finished_by:null,auto_locked:false});
+    toast.success("Appel rouvert.");
   }
   async function toggleMl(){
     if(!ml||!mlInfo)return;
     const {error}=await supabase.rpc("set_manager_link_revoked",{p_activity_id:ml.id,p_revoked:!mlInfo.revoked});
-    if(error){alert(error.message);return;}
+    if(error){toast.error(error.message);return;}
     setMlInfo({...mlInfo,revoked:!mlInfo.revoked});
+    toast.info(mlInfo.revoked?"Lien responsable réactivé.":"Lien responsable désactivé.");
   }
-  async function remove(id:string){if(confirm("Supprimer cette activité ?")){await supabase.from("activities").delete().eq("id",id);load();}}
+  async function remove(id:string){if(confirm("Supprimer cette activité ?")){const {error}=await supabase.from("activities").delete().eq("id",id);if(error){toast.error("Suppression impossible : "+error.message);return;}toast.success("Activité supprimée.");load();}}
 
   // ----- Activités du jour et filtres -----
   const dayStart=new Date();dayStart.setHours(0,0,0,0);
@@ -149,7 +155,7 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
       <p className="muted" style={{margin:"12px 0 0"}}>Le statut est automatique (prévue, en cours, terminée).{limit&&!isNaN(limit.getTime())?` Cette activité passera en « terminée » le ${limit.toLocaleString("fr-FR",{dateStyle:"medium",timeStyle:"short"})}, ${AUTO_CLOSE_HOURS} h après sa fin (ou après son début si aucune fin n'est indiquée).`:""}</p>
       <div className="modal-actions"><button type="button" className="secondary" onClick={closeForm}>Annuler</button><button className="primary">{editId?"Enregistrer les modifications":"Enregistrer"}</button></div>
     </form></div>}
-    {qr&&<div className="modal-backdrop" onClick={()=>setQr(null)}><div className="modal" style={{textAlign:"center",width:"min(420px,100%)"}} onClick={e=>e.stopPropagation()}><div className="modal-head"><h2>{qr.name}</h2><button type="button" className="icon-btn" onClick={()=>setQr(null)}>×</button></div><div style={{background:"#fff",padding:16,display:"inline-block",borderRadius:12,border:"1px solid #e6e8ec"}}><QRCodeSVG value={qrLink(qr)} size={260} level="M"/></div><p className="muted">Les membres scannent ce code pour se marquer présents, de 30 minutes avant le début jusqu'à la fin de l'activité (statut « terminée »).</p><p style={{fontSize:12,wordBreak:"break-all",color:"#667085",margin:"0 0 12px"}}>{qrLink(qr)}</p><button type="button" className="secondary full" onClick={()=>navigator.clipboard.writeText(qrLink(qr)).then(()=>alert("Lien copié"))}>Copier le lien</button></div></div>}
+    {qr&&<div className="modal-backdrop" onClick={()=>setQr(null)}><div className="modal" style={{textAlign:"center",width:"min(420px,100%)"}} onClick={e=>e.stopPropagation()}><div className="modal-head"><h2>{qr.name}</h2><button type="button" className="icon-btn" onClick={()=>setQr(null)}>×</button></div><div style={{background:"#fff",padding:16,display:"inline-block",borderRadius:12,border:"1px solid #e6e8ec"}}><QRCodeSVG value={qrLink(qr)} size={260} level="M"/></div><p className="muted">Les membres scannent ce code pour se marquer présents, de 30 minutes avant le début jusqu'à la fin de l'activité (statut « terminée »).</p><p style={{fontSize:12,wordBreak:"break-all",color:"#667085",margin:"0 0 12px"}}>{qrLink(qr)}</p><button type="button" className="secondary full" onClick={()=>navigator.clipboard.writeText(qrLink(qr)).then(()=>toast.success("Lien copié avec succès !"))}>Copier le lien</button></div></div>}
     {ml&&<div className="modal-backdrop" onClick={()=>setMl(null)}><div className="modal" style={{width:"min(460px,100%)"}} onClick={e=>e.stopPropagation()}><div className="modal-head"><h2>Lien responsable</h2><button type="button" className="icon-btn" onClick={()=>setMl(null)}>×</button></div>
       <p style={{margin:"0 0 8px",fontWeight:700}}>{ml.name}</p>
       {!mlInfo?<p role="status">Chargement…</p>:<>
@@ -159,7 +165,7 @@ export default function Activities({ canDelete = false }: { canDelete?: boolean 
         {mlInfo.finished_at&&<div className="error-box" role="status">🔒 Appel verrouillé par {mlInfo.finished_by||"un responsable"} le {new Date(mlInfo.finished_at).toLocaleString("fr-FR")}.</div>}
         <p style={{fontSize:12,wordBreak:"break-all",color:"#667085",margin:"0 0 12px"}}>{mlLink(mlInfo.token)}</p>
         <div style={{display:"grid",gap:8}}>
-          <button type="button" className="primary full" disabled={mlInfo.revoked} onClick={()=>navigator.clipboard.writeText(mlLink(mlInfo.token)).then(()=>alert("Lien copié"))}>Copier le lien</button>
+          <button type="button" className="primary full" disabled={mlInfo.revoked} onClick={()=>navigator.clipboard.writeText(mlLink(mlInfo.token)).then(()=>toast.success("Lien copié avec succès !"))}>Copier le lien</button>
           <a className="secondary full" style={{textDecoration:"none",textAlign:"center"}} target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`Lien pour faire l'appel — ${ml.name} (${new Date(ml.start_datetime).toLocaleString("fr-FR",{dateStyle:"medium",timeStyle:"short"})}) : ${mlLink(mlInfo.token)}`)}`}>Envoyer par WhatsApp</a>
           {(mlInfo.finished_at||mlInfo.auto_locked)&&<button type="button" className="primary full" onClick={reopenMl}>Rouvrir l'appel (2 h)</button>}
           <button type="button" className="secondary full" onClick={toggleMl}>{mlInfo.revoked?"Réactiver le lien":"Désactiver le lien"}</button>

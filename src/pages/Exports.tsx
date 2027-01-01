@@ -1,4 +1,5 @@
 import { useLocation } from "react-router-dom";
+import { useToastOn } from "../lib/toast";
 import { useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, FileText, RefreshCw, CalendarDays, CalendarRange, Wallet, Receipt, ClipboardCheck, TrendingUp, Users, UserX, SlidersHorizontal } from "lucide-react";
 import PageHeader from "../components/PageHeader";
@@ -55,6 +56,7 @@ export default function Exports() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  useToastOn(notice);
   const isoD = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const [from, setFrom] = useState(() => { const n = new Date(); return isoD(new Date(n.getFullYear(), n.getMonth(), 1)); });
   const [to, setTo] = useState(() => { const n = new Date(); return isoD(new Date(n.getFullYear(), n.getMonth() + 1, 0)); });
@@ -201,7 +203,7 @@ export default function Exports() {
         )}
       </>}
 
-      {kind !== "mensuel" && kind !== "annuel" && (
+      {(showType || showMethod || kind === "members" || kind === "inactifs" || (kind !== "members" && kind !== "inactifs" && !MONEY_KINDS.includes(kind) && kind !== "mensuel" && kind !== "annuel")) && (
         <details className="rep-more">
           <summary><SlidersHorizontal size={15} style={{ verticalAlign: -2 }} /> Filtres (facultatif)</summary>
           <div className="form-grid" style={{ marginTop: 10 }}>
@@ -234,7 +236,7 @@ export default function Exports() {
               </label>
             </>}
           </div>
-          {kind !== "members" && kind !== "inactifs" && !MONEY_KINDS.includes(kind) && (
+          {kind !== "members" && kind !== "inactifs" && !MONEY_KINDS.includes(kind) && kind !== "mensuel" && kind !== "annuel" && (
             <div style={{ display: "flex", gap: 22, flexWrap: "wrap", marginTop: 12 }}>
               <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input type="checkbox" checked={includeInactive} onChange={(e) => setIncludeInactive(e.target.checked)} style={{ width: "auto" }} />

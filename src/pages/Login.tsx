@@ -1,4 +1,5 @@
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
+import { toast } from "../lib/toast";
 import { Link, useNavigate } from "react-router-dom";
 import { ShieldAlert, ShieldCheck, Users, ArrowRight, ChevronRight, LockKeyhole, UserRound, LogIn, Eye, EyeOff, TriangleAlert, LifeBuoy, UserPlus, IdCard, WifiOff, Timer } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -76,6 +77,7 @@ export default function Login() {
         email: toAuthEmail(email),
         password,
       });
+      if (!error) toast.success("Connexion réussie. Bienvenue !");
 
       if (error) {
         console.error("Erreur connexion :", error.message);

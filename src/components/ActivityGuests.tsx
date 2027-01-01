@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
+import { toast, useToastOn } from "../lib/toast";
 import EmptyState from "./EmptyState";
 import { Trash2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
@@ -47,6 +48,7 @@ export default function ActivityGuests({
   const [copied, setCopied] = useState(false);
   const [copiedNums, setCopiedNums] = useState(false);
   const [msg, setMsg] = useState("");
+  useToastOn(msg);
   const [inviting, setInviting] = useState("");
   const lastNameRef = useRef<HTMLInputElement>(null);
 
@@ -120,7 +122,7 @@ export default function ActivityGuests({
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      alert("Copie impossible sur ce navigateur.");
+      toast.error("Copie impossible sur ce navigateur.");
     }
   }
 
@@ -159,7 +161,7 @@ export default function ActivityGuests({
       return;
     }
     const link = `${siteUrl()}/inscription/${(data as { token: string }).token}`;
-    const text = `Salam ${g.first_name}, c’est la commission d’administration conseil UGB. Nous serions heureux de te contacter pour que tu remplisses ce lien. Inscris-toi en remplissant ce formulaire (lien personnel, à usage unique) : ${link}`;
+    const text = `Salam ${g.first_name}, c’est la commission d’administration. Nous serions heureux de te contacter pour que tu remplisses ce lien. Inscris-toi en remplissant ce formulaire (lien personnel, à usage unique) : ${link}`;
     const url = `https://wa.me/${waNumber(g.phone)}?text=${encodeURIComponent(text)}`;
     if (tab) tab.location.href = url;
     else window.location.href = url;
@@ -171,7 +173,7 @@ export default function ActivityGuests({
       setCopiedNums(true);
       setTimeout(() => setCopiedNums(false), 2000);
     } catch {
-      alert("Copie impossible sur ce navigateur.");
+      toast.error("Copie impossible sur ce navigateur.");
     }
   }
 

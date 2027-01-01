@@ -1,4 +1,5 @@
 import { CSSProperties, useEffect, useMemo, useState } from "react";
+import { useToastOn } from "../lib/toast";
 import StatusBadge from "../components/StatusBadge";
 import Avatar from "../components/Avatar";
 import EmptyState from "../components/EmptyState";
@@ -85,6 +86,7 @@ export default function Attendance() {
   const [scanTimes, setScanTimes] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [info, setInfo] = useState("");
+  useToastOn(info);
   const [showGuests, setShowGuests] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [showShare, setShowShare] = useState(false);
