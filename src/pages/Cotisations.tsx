@@ -6,8 +6,9 @@ import { supabase } from "../lib/supabase";
 import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 import Avatar from "../components/Avatar";
+import WaveQrCard from "../components/WaveQrCard";
 import { siteUrl } from "../lib/site";
-import { COTISATION_MONTANT, WAVE_LIEN, WAVE_MARCHAND, WAVE_NUMERO } from "../lib/cotisation";
+import { COTISATION_MONTANT, WAVE_LIEN, WAVE_MARCHAND, WAVE_NUMERO, methodLabel } from "../lib/cotisation";
 
 type M = { id: string; first_name: string; last_name: string; phone: string | null };
 type Paid = { id: string; member_id: string; paid_at: string; amount: number };
@@ -41,7 +42,7 @@ export default function Cotisations() {
   const [month, setMonth] = useState(() => monthKey(new Date()));
   const [members, setMembers] = useState<M[]>([]);
   const [paid, setPaid] = useState<Paid[]>([]);
-  const [declared, setDeclared] = useState<Set<string>>(new Set());
+  const [declared, setDeclared] = useState<Map<string, string>>(new Map());
   const [tab, setTab] = useState<"unpaid" | "paid" | "all">("unpaid");
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState("");
@@ -64,8 +65,8 @@ export default function Cotisations() {
         : con.error.message);
       return;
     }
-    const dec = await supabase.from("payment_declarations").select("member_id").eq("status", "pending").eq("month", `${month}-01`);
-    setDeclared(new Set(((dec.data as { member_id: string }[]) || []).map((x) => x.member_id)));
+    const dec = await supabase.from("payment_declarations").select("member_id,method").eq("status", "pending").eq("month", `${month}-01`);
+    setDeclared(new Map(((dec.data as { member_id: string; method?: string }[]) || []).map((x) => [x.member_id, x.method || "wave"] as [string, string])));
     setMembers((mem.data as M[]) || []);
     setPaid((con.data as Paid[]) || []);
   }, [month]);
@@ -109,8 +110,8 @@ export default function Cotisations() {
     if (busyId) return;
     const who = `${m.first_name} ${m.last_name}`;
     const q = declaredByMember
-      ? `${who} dit avoir payé ${fmtMoney(COTISATION_MONTANT)} FCFA pour ${monthLabel(month)}.\n\nAs-tu retrouvé ce paiement dans ton application Wave ?\nConfirmer le paiement ?`
-      : `${who} n'a pas déclaré de paiement.\n\nAs-tu retrouvé son paiement de ${fmtMoney(COTISATION_MONTANT)} FCFA dans Wave ?\nConfirmer le paiement de ${monthLabel(month)} ?`;
+      ? `${who} dit avoir payé ${fmtMoney(COTISATION_MONTANT)} FCFA pour ${monthLabel(month)}.\n\nAs-tu retrouvé ce paiement dans ton application ${methodLabel(declared.get(m.id))} ?\nConfirmer le paiement ?`
+      : `${who} n'a pas déclaré de paiement.\n\nAs-tu retrouvé son paiement de ${fmtMoney(COTISATION_MONTANT)} FCFA dans Wave ou Orange Money ?\nConfirmer le paiement de ${monthLabel(month)} ?`;
     if (confirm(q)) void act(m, "staff_confirm_payment", "Paiement confirmé ✔");
   }
   function rejectPayment(m: M) {
@@ -290,6 +291,11 @@ export default function Cotisations() {
         </div>
       </details>
 
+      <details className="cot-card" style={{ marginBottom: 12 }}>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>Carte Wave à scanner (QR code)</summary>
+        <div style={{ marginTop: 10, maxWidth: 340 }}><WaveQrCard /></div>
+      </details>
+
       {/* Filtres */}
       <div className="cot-toolbar">
         <div className="cot-tabs" role="tablist">
@@ -320,7 +326,7 @@ export default function Cotisations() {
                 <div className="cot-sub">{m.phone || "pas de numéro"}{p ? ` · payé le ${new Date(p.paid_at).toLocaleDateString("fr-FR")}` : ""}</div>
               </div>
               <span className={`cot-pill ${p ? "ok" : isDeclared ? "warn" : "bad"}`}>
-                {p ? "✔ Payé" : isDeclared ? "À vérifier" : "Pas payé"}
+                {p ? "✔ Payé" : isDeclared ? `À vérifier · ${methodLabel(declared.get(m.id))}` : "Pas payé"}
               </span>
               <div className="cot-actions">
                 {!p && href && (

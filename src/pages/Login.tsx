@@ -183,7 +183,7 @@ export default function Login() {
     <div className="auth-split">
       <aside className="auth-hero">
         <div className="auth-hero-inner">
-          <img className="auth-hero-logo" src="/logo.png" alt="Conseil UGB" />
+          <img className="auth-hero-logo" src="/logo-hero.webp" alt="Conseil UGB" width={212} height={212} fetchPriority="high" decoding="async" />
           <h2 className="auth-hero-org">Moustarchidine Junior</h2>
           <div className="auth-hero-lines">
             <div>Commission Administrative</div>

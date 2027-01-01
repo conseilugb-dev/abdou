@@ -2,13 +2,13 @@ import { FormEvent, useCallback, useMemo, useState } from "react";
 import { FileDown, MessageCircle, Search } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
-import { COTISATION_MONTANT } from "../lib/cotisation";
+import { COTISATION_MONTANT, methodLabel } from "../lib/cotisation";
 import { downloadReceiptPdf } from "../lib/receipt";
 
 type Row = {
   id: string; first_name: string; last_name: string; phone: string | null;
   paid: boolean; paid_at: string | null; receipt_no: string | null; validated_by: string | null;
-  declared?: boolean; declared_at?: string | null; rejected?: boolean; amount?: number | null;
+  declared?: boolean; declared_at?: string | null; method?: string | null; rejected?: boolean; amount?: number | null;
 };
 
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -81,13 +81,13 @@ export default function PaymentValidation() {
     const n = waNumber(r.phone);
     if (!n) return null;
     const text =
-      `Reçu de paiement N° ${receiptNo}\n\nBonjour ${r.first_name}, nous confirmons la réception de ta cotisation (${rangeLabel(months)}) : ${(perMonth * months.length).toLocaleString("fr-FR")} FCFA (Wave).\n` +
+      `Reçu de paiement N° ${receiptNo}\n\nBonjour ${r.first_name}, nous confirmons la réception de ta cotisation (${rangeLabel(months)}) : ${(perMonth * months.length).toLocaleString("fr-FR")} FCFA (${methodLabel(r.method)}).\n` +
       `Date : ${new Date(paidAt).toLocaleDateString("fr-FR")}\nValidé par : ${name.trim()}\n\nBarakallahu fik 🤲\nMoustarchidine Junior · Conseil UGB`;
     return `https://wa.me/${n}?text=${encodeURIComponent(text)}`;
   };
 
   const pdf = (r: Row, receiptNo: string, paidAt: string, months: string[] = [month], perMonth = r.amount || COTISATION_MONTANT, validator = r.validated_by || name.trim()) =>
-    downloadReceiptPdf({ receiptNo, memberName: `${r.first_name} ${r.last_name}`, phone: r.phone, months, amountPerMonth: perMonth, paidAt, validator });
+    downloadReceiptPdf({ receiptNo, memberName: `${r.first_name} ${r.last_name}`, phone: r.phone, months, amountPerMonth: perMonth, paidAt, validator, method: methodLabel(r.method) });
 
   async function setPaid(r: Row, paid: boolean, months = 1, amount = COTISATION_MONTANT) {
     if (busyId) return;
@@ -143,7 +143,7 @@ export default function PaymentValidation() {
   return (
     <div className="login-screen">
       <div className="login-card" style={{ maxWidth: 680, width: "100%" }}>
-        <img className="login-logo" src="/logo.png" alt="Conseil UGB" />
+        <img className="login-logo ms-logo" src="/logo-hero.webp" alt="Conseil UGB" width={84} height={84} />
         <h1>Validation des paiements</h1>
         <OrgHeader />
 
@@ -195,7 +195,7 @@ export default function PaymentValidation() {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700 }}>{r.first_name} {r.last_name}</div>
                     <div className="muted" style={{ fontSize: 13 }}>
-                      {r.paid ? `✔ ${r.receipt_no || "Payé"}${r.amount && r.amount !== COTISATION_MONTANT ? ` · ${r.amount} F` : ""}${r.validated_by ? ` · validé par ${r.validated_by}` : ""}` : r.rejected ? "❌ Déclaration refusée" : r.declared ? `💬 A déclaré avoir payé${r.declared_at ? ` le ${new Date(r.declared_at).toLocaleDateString("fr-FR")}` : ""}` : "Pas encore validé"}
+                      {r.paid ? `✔ ${r.receipt_no || "Payé"}${r.amount && r.amount !== COTISATION_MONTANT ? ` · ${r.amount} F` : ""}${r.validated_by ? ` · validé par ${r.validated_by}` : ""}` : r.rejected ? "❌ Déclaration refusée" : r.declared ? `💬 A déclaré avoir payé par ${methodLabel(r.method)}${r.declared_at ? ` le ${new Date(r.declared_at).toLocaleDateString("fr-FR")}` : ""}` : "Pas encore validé"}
                       {r.phone ? ` · ${r.phone}` : " · pas de numéro"}
                     </div>
                   </div>

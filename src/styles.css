@@ -5,7 +5,6 @@
    sauvegarde « styles-vert.css », ou changer les variables ci-dessous
    (--brand: #0e5a42, --brand-rgb: 14, 90, 66, --gold: #d4a63d).
    ========================================================== */
-@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
 
 :root {
   --font: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -1251,3 +1250,46 @@ td .icon-btn + .icon-btn, td .icon-btn + .secondary, td .secondary + .icon-btn {
 .rep-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .rep-actions .primary, .rep-actions .secondary { min-height: 52px; padding: 0 22px; font-size: 15.5px; }
 @media (max-width: 560px) { .rep-grid { grid-template-columns: 1fr 1fr; gap: 10px; } .rep-card { padding: 12px; } .rep-card small { display: none; } .rep-actions > * { flex: 1 1 100%; } }
+
+/* ===== Espace membre (ms-*) : présentation professionnelle ===== */
+.ms{text-align:left}
+.ms-head{display:flex;align-items:center;gap:12px;margin:10px 0 4px}
+.ms-avatar{flex:0 0 auto;width:48px;height:48px;border-radius:50%;display:grid;place-items:center;background:#7a1f2b;color:#fff;font-weight:800;letter-spacing:.5px;text-transform:uppercase}
+.ms-name{margin:0;font-size:1.2rem;line-height:1.2;overflow-wrap:anywhere}
+.ms-num{font-size:13px;margin-top:2px}
+.ms-edit{margin-left:auto;padding:7px 12px;font-size:13.5px;white-space:nowrap}
+.ms-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.ms-kpi{border:1px solid var(--line);border-radius:12px;padding:10px 8px;text-align:center;background:#fff;display:flex;flex-direction:column;gap:4px}
+.ms-kpi strong{font-size:15px}
+.ms-kpi-label{font-size:11.5px;color:#667085;text-transform:uppercase;letter-spacing:.3px}
+.ms-kpi.ok{background:#ecfdf3;border-color:#abefc6}.ms-kpi.ok strong{color:#067647}
+.ms-kpi.warn{background:#fffaeb;border-color:#fedf89}.ms-kpi.warn strong{color:#b54708}
+.ms-kpi.bad{background:#fef3f2;border-color:#fecdca}.ms-kpi.bad strong{color:#b42318}
+.ms-card{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:#fff}
+.ms-pay.due{border:2px solid #7a1f2b}
+.ms-pay.ok{background:#ecfdf3;border-color:#abefc6}
+.ms-card-title{display:flex;align-items:center;gap:8px;font-weight:700;margin-bottom:8px;color:#2b1b18}
+.ms-paid{display:flex;align-items:center;gap:8px;margin:0;color:#067647;font-weight:600}
+.ms-rate{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.ms-rate-n{font-size:30px;font-weight:800}
+.ms-bar{height:8px;background:#eaecf0;border-radius:99px;overflow:hidden}
+.ms-bar>div{height:8px;border-radius:99px}
+.ms-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ms-chip{border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12.5px;background:#faf7f2}
+.ms-more{margin-top:10px}
+.ms-more summary{cursor:pointer;font-weight:600;font-size:14px;color:#7a1f2b}
+.ms-line{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:14px;border-top:1px solid var(--line)}
+.ms-card-title+.ms-line,.ms-sum+.ms-line{border-top:0}
+.ms-sum{margin:0 0 6px;font-size:14px}
+.ms-unpaid{color:#b42318;font-weight:600}
+@media (max-width:420px){.ms-kpis{gap:6px}.ms-kpi{padding:8px 4px}.ms-kpi strong{font-size:14px}}
+
+/* Onglets de l'espace membre */
+.ms-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:14px}
+.ms-tab{display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 4px;border-radius:12px;border:1.5px solid #7a1f2b;background:#fff;color:#7a1f2b;font-weight:700;font-size:12.5px;cursor:pointer}
+.ms-tab.on{background:#7a1f2b;color:#fff;box-shadow:0 2px 8px rgba(122,31,43,.3)}
+@media (min-width:480px){.ms-tab{flex-direction:row;justify-content:center;gap:6px;font-size:13.5px}}
+
+/* Logo plus petit dans l'espace membre */
+.login-card .login-logo.ms-logo{width:84px;height:84px;max-width:84px;margin:0 auto 6px}
+.login-card .login-logo.ms-logo+h1{font-size:1.5rem;margin-top:0}

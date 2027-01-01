@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /m/
+Disallow: /ma-fiche/
+Disallow: /inscription/
+Disallow: /checkin/
+Disallow: /card/
+Disallow: /paiements
+Disallow: /mon-espace

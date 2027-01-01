@@ -120,7 +120,7 @@ export default function Signup() {
   return (
     <div className="login-screen">
       <div className="login-card" style={{ maxWidth: 640, width: "100%" }}>
-        <img className="login-logo" src="/logo.png" alt="Conseil UGB" />
+        <img className="login-logo ms-logo" src="/logo-hero.webp" alt="Conseil UGB" width={84} height={84} />
         <h1>Inscription d'un nouveau membre</h1>
         <OrgHeader />
 

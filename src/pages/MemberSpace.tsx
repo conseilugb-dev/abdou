@@ -3,11 +3,13 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import { downloadReceiptPdf } from "../lib/receipt";
-import { Pencil, Save, X, ShieldCheck, Clock, History } from "lucide-react";
+import { Pencil, Save, X, ShieldCheck, Clock, History, Wallet, CalendarCheck, Receipt, CheckCircle2, LogOut } from "lucide-react";
+import { ADMIN_WHATSAPP } from "../lib/contact";
+import WaveQrCard from "../components/WaveQrCard";
 import ChoiceChips from "../components/ChoiceChips";
 import FiliereField from "../components/FiliereField";
 import { EMAIL_RE, GROUPES_SANGUINS, LOGEMENTS, NIVEAUX, PHONE_RE, POSTES, UFRS } from "../lib/memberOptions";
-import { COTISATION_MONTANT, WAVE_LIEN, WAVE_MARCHAND, WAVE_NUMERO } from "../lib/cotisation";
+import { COTISATION_MONTANT, WAVE_LIEN, WAVE_MARCHAND, WAVE_NUMERO, OM_NOM, OM_NUMERO, type Methode } from "../lib/cotisation";
 
 type Space = {
   member: {
@@ -251,13 +253,16 @@ export default function MemberSpace() {
     if (r?.ok) setData(r as unknown as Space);
   }
 
+  const [pm, setPm] = useState<Methode>("wave");
+  const [tab, setTab] = useState<"pay" | "att" | "vers" | "info">("pay");
+
   async function declare() {
     setBusy(true);
     setError("");
-    const { data: res, error: err } = await supabase.rpc("space_declare_payment", { p_phone: phone.trim() });
+    const { data: res, error: err } = await supabase.rpc("space_declare_payment", { p_phone: phone.trim(), p_method: pm });
     setBusy(false);
     const r = res as { ok?: boolean; message?: string } | null;
-    if (err || !r?.ok) { setError(r?.message || "Action impossible. Réessaie."); return; }
+    if (err || !r?.ok) { setError(r?.message || (err && /p_method|schema cache|function/i.test(err.message) ? "Mode de paiement pas encore activé : le responsable doit lancer mode_paiement.sql." : "Action impossible. Réessaie.")); return; }
     setData((d) => (d ? { ...d, contributions: { ...d.contributions, declared_this_month: true, rejected_this_month: false } } : d));
   }
 
@@ -280,7 +285,7 @@ export default function MemberSpace() {
   return (
     <div className="login-screen">
       <div className="login-card" style={{ maxWidth: 640, width: "100%" }}>
-        <img className="login-logo" src="/logo.png" alt="Conseil UGB" />
+        <img className="login-logo ms-logo" src="/logo-hero.webp" alt="Conseil UGB" width={84} height={84} />
         <h1>Mon espace membre</h1>
         <OrgHeader />
 
@@ -307,39 +312,107 @@ export default function MemberSpace() {
         )}
 
         {data && (
-          <div>
-            <h2 style={{ margin: "8px 0 0" }}>{data.member.first_name} {data.member.last_name}</h2>
-            <p className="muted" style={{ margin: "4px 0 0" }}>N° {data.member.member_number}</p>
-            {!editing && (
-              <button type="button" className="secondary full" style={{ marginTop: 12 }} onClick={() => setEditing(true)}>
-                <Pencil size={16} style={{ verticalAlign: -3 }} /> Modifier mes informations
-              </button>
-            )}
+          <div className="ms">
+            {/* En-tête du membre */}
+            <div className="ms-head">
+              <div className="ms-avatar" aria-hidden="true">{(data.member.first_name[0] || "") + (data.member.last_name[0] || "")}</div>
+              <div style={{ minWidth: 0 }}>
+                <h2 className="ms-name">{data.member.first_name} {data.member.last_name}</h2>
+                <div className="muted ms-num">N° {data.member.member_number}</div>
+              </div>
+              {!editing && (
+                <button type="button" className="secondary ms-edit" onClick={() => setEditing(true)}>
+                  <Pencil size={15} style={{ verticalAlign: -2 }} /> Modifier
+                </button>
+              )}
+            </div>
             {editing && <MemberProfileEditor phone={phone.trim()} onClose={() => setEditing(false)} onSaved={() => void refresh()} />}
 
+            {/* Résumé en un coup d'œil */}
+            <div className="ms-kpis">
+              <div className={`ms-kpi ${thisMonth?.paid ? "ok" : data.contributions.declared_this_month ? "warn" : "bad"}`}>
+                <span className="ms-kpi-label">Cotisation du mois</span>
+                <strong>{thisMonth?.paid ? "Payée" : data.contributions.declared_this_month ? "En vérification" : "À payer"}</strong>
+              </div>
+              <div className="ms-kpi">
+                <span className="ms-kpi-label">Assiduité</span>
+                <strong style={{ color: data.attendance.rate !== null ? rateColor(data.attendance.rate) : undefined }}>{data.attendance.rate !== null && data.attendance.total > 0 ? `${data.attendance.rate} %` : "—"}</strong>
+              </div>
+              <div className="ms-kpi">
+                <span className="ms-kpi-label">Total versé</span>
+                <strong>{money(data.contributions.total_paid)} F</strong>
+              </div>
+            </div>
+
+            {/* Menu : un seul bloc affiché à la fois */}
+            <div className="ms-tabs" role="tablist" aria-label="Sections de mon espace">
+              {([["pay", "Cotisation", Wallet], ["att", "Présences", CalendarCheck], ["vers", "Versements", Receipt], ["info", "Mes infos", ShieldCheck]] as const).map(([k, label, Icon]) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} className={`ms-tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>
+                  <Icon size={16} /> <span>{label}</span>
+                </button>
+              ))}
+            </div>
+
             {/* Paiement */}
-            <div style={{ ...box, borderColor: thisMonth?.paid ? "#abefc6" : "#fedf89", background: thisMonth?.paid ? "#ecfdf3" : "#fffaeb" }}>
-              <strong>Cotisation de {thisMonth ? monthLabel(thisMonth.month) : "ce mois"} : {money(COTISATION_MONTANT)} FCFA</strong>
+            {tab === "pay" && (
+            <section className={`ms-card ms-pay ${thisMonth?.paid ? "ok" : "due"}`}>
+              <div className="ms-card-title"><Wallet size={17} /> Cotisation de {thisMonth ? monthLabel(thisMonth.month) : "ce mois"} · {money(COTISATION_MONTANT)} FCFA</div>
               {thisMonth?.paid ? (
-                <p style={{ margin: "6px 0 0", color: "#067647", fontWeight: 600 }}>✔ Payée. Merci !</p>
+                <p className="ms-paid"><CheckCircle2 size={18} /> Payée. Merci pour ta contribution.</p>
               ) : (
                 <>
-                  <p style={{ margin: "6px 0 10px" }}>Pas encore payée. Tu peux payer avec Wave (à {WAVE_MARCHAND}) :</p>
-                  <a className="primary full" href={WAVE_LIEN} target="_blank" rel="noreferrer" style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "12px 14px", borderRadius: 10 }}>
-                    Payer {money(COTISATION_MONTANT)} FCFA avec Wave
-                  </a>
-                  <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
-                    Si le lien ne s'ouvre pas, ajoute le numéro {WAVE_NUMERO} à tes contacts.
-                  </p>
+                  <p style={{ margin: "6px 0 10px" }}>Pas encore payée. Choisis ton moyen de paiement :</p>
+                  <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+                    {([["wave", "Wave"], ["orange_money", "Orange Money"]] as const).map(([k, label]) => (
+                      <button key={k} type="button" className={pm === k ? "primary" : "secondary"} style={{ flex: 1 }} aria-pressed={pm === k} onClick={() => setPm(k)}>{label}</button>
+                    ))}
+                  </div>
+                  {pm === "wave" ? (
+                    <>
+                      <a className="primary full" href={WAVE_LIEN} target="_blank" rel="noreferrer" style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "12px 14px", borderRadius: 10 }}>
+                        Payer {money(COTISATION_MONTANT)} FCFA avec Wave
+                      </a>
+                      <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>
+                        Marchand : {WAVE_MARCHAND}. Si le lien ne s'ouvre pas, ajoute le numéro {WAVE_NUMERO} à tes contacts.
+                      </p>
+                      <details style={{ marginTop: 10 }}>
+                        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Afficher le QR code à scanner</summary>
+                        <div style={{ marginTop: 8 }}><WaveQrCard compact /></div>
+                      </details>
+                    </>
+                  ) : (
+                    <div style={{ border: "2px solid #c2410c", borderRadius: 12, padding: 14, background: "#fff" }}>
+                      <strong style={{ color: "#c2410c" }}>Payer {money(COTISATION_MONTANT)} FCFA avec Orange Money</strong>
+                      <ol style={{ margin: "8px 0 0", paddingLeft: 20, fontSize: 14, lineHeight: 1.6 }}>
+                        <li>Ouvre ton application Orange Money (ou compose <b>#144#</b>).</li>
+                        <li>Choisis « Transfert d'argent ».</li>
+                        <li>Numéro : <b>{OM_NUMERO}</b></li>
+                        <li>Nom du compte : <b>{OM_NOM}</b>. Vérifie ce nom avant de valider.</li>
+                        <li>Montant : <b>{money(COTISATION_MONTANT)} FCFA</b></li>
+                      </ol>
+                      <button type="button" className="secondary" style={{ marginTop: 10 }} onClick={() => void navigator.clipboard?.writeText(OM_NUMERO.replace(/ /g, ""))}>Copier le numéro</button>
+                    </div>
+                  )}
                   {data.contributions.declared_this_month ? (
+                    <>
                     <p style={{ margin: "12px 0 0", fontWeight: 700, color: "#b54708" }}>
-                      ⏳ Paiement déclaré : un responsable le vérifie et te enverra ton reçu.
+                      Paiement déclaré : un responsable le vérifie et te enverra ton reçu.
                     </p>
+                  <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "#fff", border: "1px solid #fedf89", fontSize: 14, lineHeight: 1.5 }}>
+                    <strong>Important :</strong> ton paiement n'est <b>pas encore validé</b>. Le bouton ci-dessous ouvre WhatsApp avec un message déjà écrit (ton nom, le mois, le montant et le moyen utilisé). Il te reste à appuyer sur « Envoyer » pour que le responsable vérifie ton paiement et te confirme ton reçu.
+                  </div>
+                  <a className="primary full" target="_blank" rel="noreferrer"
+                    style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "12px 14px", borderRadius: 10, marginTop: 8 }}
+                    href={`https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(`Bonjour, c'est ${data.member.first_name} ${data.member.last_name} (${data.member.member_number}). J'ai payé ma cotisation de ${thisMonth ? monthLabel(thisMonth.month) : "ce mois"} (${money(COTISATION_MONTANT)} FCFA) par ${pm === "wave" ? "Wave" : "Orange Money"}. Merci de vérifier et de me confirmer.`)}`}>
+                    Envoyer le message au responsable sur WhatsApp
+                  </a>
+                  <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Le responsable est déjà alerté dans l'application : le message WhatsApp accélère simplement la vérification.</p>
+                    </>
                   ) : (
                     <>
                       {data.contributions.rejected_this_month && (
                         <p style={{ margin: "12px 0 0", fontWeight: 700, color: "#b42318" }}>
-                          ❌ Ton paiement n'a pas été retrouvé. Vérifie ton application Wave, puis réessaie.
+                          Ton paiement n'a pas été retrouvé. Vérifie ton application de paiement, puis réessaie.
                         </p>
                       )}
                       <button type="button" className="secondary full" style={{ marginTop: 12 }} disabled={busy} onClick={() => void declare()}>
@@ -350,82 +423,94 @@ export default function MemberSpace() {
                   {error && <div className="error-box" role="alert" style={{ marginTop: 10 }}>{error}</div>}
                 </>
               )}
-            </div>
+            </section>
+            )}
 
             {/* Assiduité */}
-            <div style={box}>
-              <strong>Assiduité</strong>
+            {tab === "att" && (
+            <section className="ms-card">
+              <div className="ms-card-title"><CalendarCheck size={17} /> Assiduité</div>
               {data.attendance.total > 0 && data.attendance.rate !== null ? (
                 <>
-                  <div style={{ display: "flex", alignItems: "baseline", gap: 10, margin: "8px 0 6px" }}>
-                    <span style={{ fontSize: 34, fontWeight: 800, color: rateColor(data.attendance.rate) }}>{data.attendance.rate} %</span>
+                  <div className="ms-rate">
+                    <span className="ms-rate-n" style={{ color: rateColor(data.attendance.rate) }}>{data.attendance.rate} %</span>
                     <span className="muted">{data.attendance.present} présence(s) sur {data.attendance.total} activité(s)</span>
                   </div>
-                  <div style={{ height: 8, background: "#eaecf0", borderRadius: 99 }}>
-                    <div style={{ width: `${data.attendance.rate}%`, height: 8, borderRadius: 99, background: rateColor(data.attendance.rate) }} />
-                  </div>
+                  <div className="ms-bar"><div style={{ width: `${data.attendance.rate}%`, background: rateColor(data.attendance.rate) }} /></div>
                   {data.attendance.by_type.length > 0 && (
-                    <div style={{ marginTop: 12 }}>
+                    <div className="ms-chips">
                       {data.attendance.by_type.map((t) => (
-                        <div key={t.type} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: 14 }}>
-                          <span>{t.type}</span><strong>{t.present} / {t.total}</strong>
-                        </div>
+                        <span className="ms-chip" key={t.type}>{t.type} <b>{t.present}/{t.total}</b></span>
                       ))}
                     </div>
                   )}
-                  <div style={{ marginTop: 12, fontWeight: 600, fontSize: 14 }}>Dernières activités</div>
-                  {data.attendance.recent.map((r, i) => (
-                    <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "5px 0", fontSize: 14, borderTop: i ? "1px solid var(--line)" : undefined }}>
-                      <span>{r.name} <span className="muted">· {new Date(r.date).toLocaleDateString("fr-FR")}</span></span>
-                      <strong style={{ color: STATUS_COLOR[r.status] || "inherit" }}>{r.status}</strong>
-                    </div>
-                  ))}
+                  {data.attendance.recent.length > 0 && (
+                    <details className="ms-more">
+                      <summary>Voir mes dernières activités</summary>
+                      {data.attendance.recent.map((r, i) => (
+                        <div className="ms-line" key={i}>
+                          <span>{r.name} <span className="muted">· {new Date(r.date).toLocaleDateString("fr-FR")}</span></span>
+                          <strong style={{ color: STATUS_COLOR[r.status] || "inherit" }}>{r.status}</strong>
+                        </div>
+                      ))}
+                    </details>
+                  )}
                 </>
               ) : (
                 <p className="muted" style={{ margin: "6px 0 0" }}>Pas encore d'activité enregistrée.</p>
               )}
-            </div>
+            </section>
+            )}
 
             {/* Versements */}
-            <div style={box}>
-              <strong>Mes versements</strong>
-              <p style={{ margin: "6px 0 8px" }}>
-                {data.contributions.months_paid} mois payé(s) · total versé : <strong>{money(data.contributions.total_paid)} FCFA</strong>
-                {unpaidMonths.length > 0 && <span className="muted"> · {unpaidMonths.length} mois non payé(s) sur les 12 derniers</span>}
+            {tab === "vers" && (
+            <section className="ms-card">
+              <div className="ms-card-title"><Receipt size={17} /> Mes versements</div>
+              <p className="ms-sum">
+                <b>{data.contributions.months_paid}</b> mois payé(s) · <b>{money(data.contributions.total_paid)} FCFA</b> versés
+                {unpaidMonths.length > 0 && <span className="muted"> · {unpaidMonths.length} non payé(s) sur 12 mois</span>}
               </p>
-              {data.contributions.months.map((x, i) => (
-                <div key={x.month} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", fontSize: 14, borderTop: i ? "1px solid var(--line)" : undefined }}>
+              {data.contributions.months.filter((x) => x.paid).map((x) => (
+                <div className="ms-line" key={x.month}>
                   <span>{monthLabel(x.month)}</span>
-                  {x.paid
-                    ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                        <strong style={{ color: "#18794e" }}>✔ {money(x.amount || COTISATION_MONTANT)} F{x.paid_at ? ` · ${new Date(x.paid_at).toLocaleDateString("fr-FR")}` : ""}</strong>
-                        {x.receipt_no && x.paid_at && (
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <strong style={{ color: "#18794e" }}>{money(x.amount || COTISATION_MONTANT)} F{x.paid_at ? ` · ${new Date(x.paid_at).toLocaleDateString("fr-FR")}` : ""}</strong>
+                    {x.receipt_no && x.paid_at && (
                           <button type="button" className="secondary" style={{ padding: "3px 9px", fontSize: 12.5 }} title="Télécharger le reçu en PDF"
                             onClick={() => void downloadReceiptPdf({ receiptNo: x.receipt_no!, memberName: `${data.member.first_name} ${data.member.last_name}`, phone: data.member.phone, months: [x.month], amountPerMonth: x.amount || COTISATION_MONTANT, paidAt: x.paid_at!, validator: "Commission Administrative" })}>
                             Reçu PDF
                           </button>
                         )}
-                      </span>
-                    : <span style={{ color: "#b42318", fontWeight: 600 }}>Non payé</span>}
+                  </span>
                 </div>
               ))}
-            </div>
+              {data.contributions.months_paid === 0 && <p className="muted" style={{ margin: "4px 0 0" }}>Aucun versement enregistré pour le moment.</p>}
+              {unpaidMonths.length > 0 && (
+                <details className="ms-more">
+                  <summary>Voir les mois non payés ({unpaidMonths.length})</summary>
+                  {unpaidMonths.map((x) => (
+                    <div className="ms-line" key={x.month}><span>{monthLabel(x.month)}</span><span className="ms-unpaid">Non payé</span></div>
+                  ))}
+                </details>
+              )}
+            </section>
+            )}
 
             {/* Informations */}
-            <div style={box}>
-              <strong>Mes informations</strong>
+            {tab === "info" && (
+            <section className="ms-card">
+              <div className="ms-card-title"><ShieldCheck size={17} /> Mes informations</div>
               {([
                 ["Téléphone", data.member.phone], ["E-mail", data.member.email], ["UFR", data.member.ufr],
                 ["Filière", data.member.study_field], ["Poste(s)", data.member.function_name], ["Logement", data.member.locality],
               ] as const).map(([k, v]) => (
-                <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "5px 0", fontSize: 14 }}>
-                  <span className="muted">{k}</span><strong style={{ textAlign: "right" }}>{v || "—"}</strong>
-                </div>
+                <div className="ms-line" key={k}><span className="muted">{k}</span><strong style={{ textAlign: "right" }}>{v || "—"}</strong></div>
               ))}
-              <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>Une information est fausse ? Demande à un responsable ton lien de mise à jour.</p>
-            </div>
+              <p className="muted" style={{ margin: "8px 0 0", fontSize: 13 }}>Une information est fausse ? Utilise « Modifier » en haut de la page.</p>
+            </section>
+            )}
 
-            <button type="button" className="secondary full" style={{ marginTop: 16 }} onClick={() => { setData(null); setPhone(""); }}>Quitter mon espace</button>
+            <button type="button" className="secondary full" style={{ marginTop: 16 }} onClick={() => { setData(null); setPhone(""); }}><LogOut size={16} style={{ verticalAlign: -3 }} /> Quitter mon espace</button>
           </div>
         )}
       </div>

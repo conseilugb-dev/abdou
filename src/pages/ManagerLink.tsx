@@ -743,7 +743,7 @@ export default function ManagerLink() {
   return (
     <div className="login-screen" style={{ alignItems: "flex-start" }}>
       <div className="login-card" style={{ width: "min(560px, 100%)" }}>
-        <img className="login-logo" src="/logo.png" alt="Conseil UGB" />
+        <img className="login-logo ms-logo" src="/logo-hero.webp" alt="Conseil UGB" width={84} height={84} />
         <h1>Feuille d'appel</h1>
         <OrgHeader />
 
