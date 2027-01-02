@@ -5,7 +5,6 @@ import { supabase } from "../lib/supabase";
 import OrgHeader from "../components/OrgHeader";
 import { downloadReceiptPdf } from "../lib/receipt";
 import { Pencil, Save, X, ShieldCheck, Clock, History, Wallet, CalendarCheck, Receipt, CheckCircle2, LogOut } from "lucide-react";
-import { ADMIN_WHATSAPP } from "../lib/contact";
 import WaveQrCard from "../components/WaveQrCard";
 import ChoiceChips from "../components/ChoiceChips";
 import FiliereField from "../components/FiliereField";
@@ -256,14 +255,6 @@ export default function MemberSpace() {
   }
 
   const [pm, setPm] = useState<Methode>("wave");
-  const [ctc, setCtc] = useState<{ first_name: string; last_name: string; phone: string | null }[]>([]);
-  useEffect(() => {
-    if (!data?.contributions.declared_this_month) return;
-    void supabase.rpc("space_payment_contacts", { p_phone: phone.trim() }).then(({ data: res }) => {
-      const r = res as { ok?: boolean; contacts?: { first_name: string; last_name: string; phone: string | null }[] } | null;
-      if (r?.ok && r.contacts) setCtc(r.contacts);
-    });
-  }, [data?.contributions.declared_this_month, phone]);
   const [tab, setTab] = useState<"pay" | "att" | "vers" | "info">("pay");
 
   async function declare() {
@@ -409,22 +400,6 @@ export default function MemberSpace() {
                     <p style={{ margin: "12px 0 0", fontWeight: 700, color: "#b54708" }}>
                       Paiement déclaré : un responsable le vérifie et te enverra ton reçu.
                     </p>
-                  <div style={{ marginTop: 10, padding: "10px 12px", borderRadius: 10, background: "#fff", border: "1px solid #fedf89", fontSize: 14, lineHeight: 1.5 }}>
-                    <strong>Important :</strong> ton paiement n'est <b>pas encore validé</b>. Le bouton ci-dessous ouvre WhatsApp vers le membre chargé des paiements (poste CTC), avec un message déjà écrit (ton nom, le mois, le montant et le moyen utilisé). Il te reste à appuyer sur « Envoyer » pour que le responsable vérifie ton paiement et te confirme ton reçu.
-                  </div>
-                  {(ctc.length ? ctc : [{ first_name: "", last_name: "Responsable", phone: ADMIN_WHATSAPP }]).map((c, k) => {
-                    const num = (c.phone || "").replace(/\D/g, "");
-                    const wa = num.length === 9 ? `221${num}` : num;
-                    const msg = `Bonjour${c.first_name ? " " + c.first_name : ""}, c'est ${data.member.first_name} ${data.member.last_name} (${data.member.member_number}). J'ai payé ma cotisation de ${thisMonth ? monthLabel(thisMonth.month) : "ce mois"} (${money(COTISATION_MONTANT)} FCFA) par ${pm === "wave" ? "Wave" : "Orange Money"}. Merci de vérifier et de me confirmer.`;
-                    return (
-                      <a key={k} className="primary full" target="_blank" rel="noreferrer"
-                        style={{ display: "block", textAlign: "center", textDecoration: "none", padding: "12px 14px", borderRadius: 10, marginTop: 8 }}
-                        href={`https://wa.me/${wa}?text=${encodeURIComponent(msg)}`}>
-                        Envoyer le message au CTC{c.first_name ? ` : ${c.first_name}` : ""} sur WhatsApp
-                      </a>
-                    );
-                  })}
-                  <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>Le responsable est déjà alerté dans l'application : le message WhatsApp accélère simplement la vérification.</p>
                     </>
                   ) : (
                     <>
